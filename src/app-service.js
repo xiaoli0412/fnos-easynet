@@ -8,6 +8,7 @@ import {
   MODES,
   SELECTOR_NAME,
   TEST_URL,
+  isValidProviderId,
   newProviderId,
   publicSubscription,
   renderConfig,
@@ -155,6 +156,20 @@ export class AppService {
     return this.store.current();
   }
 
+  #groupInfo(proxies, name) {
+    const group = proxies[name];
+    if (!group) return null;
+    const all = Array.isArray(group.all) ? group.all : Array.isArray(group.proxies) ? group.proxies : [];
+    return {
+      name,
+      type: group.type ?? 'Unknown',
+      now: group.now ?? null,
+      all,
+      memberCount: all.length,
+      icon: group.icon ?? null,
+    };
+  }
+
   async getSummary() {
     const state = this.store.current();
     let data;
@@ -173,28 +188,20 @@ export class AppService {
         mode: state.mode,
         tunnelReady: false,
         selected: 'DIRECT',
+        selectedBy: 'DIRECT',
+        activeSubscriptionId: state.activeSubscriptionId ?? null,
         groups: [],
         nodes: [],
-        subscriptions: state.subscriptions.map((sub) => publicSubscription(sub, null)),
+        subscriptions: state.subscriptions.map((sub) => publicSubscription(sub, null, { active: sub.id === state.activeSubscriptionId })),
         stats: { up: 0, down: 0, connections: 0 },
       };
     }
 
     const proxies = data.proxies;
-    const subscriptions = state.subscriptions.map((sub) => publicSubscription(sub, data.providers[sub.id] ?? null));
+    const subscriptions = state.subscriptions.map((sub) => publicSubscription(sub, data.providers[sub.id] ?? null, { active: sub.id === state.activeSubscriptionId }));
     const nodes = this.#collectNodes(state, data.providers, subscriptions);
     const selector = proxies[SELECTOR_NAME];
-    const groups = MANAGED_GROUPS.map((name) => {
-      const group = proxies[name];
-      if (!group) return null;
-      return {
-        name,
-        type: group.type,
-        now: group.now ?? null,
-        all: Array.isArray(group.all) ? group.all : Array.isArray(group.proxies) ? group.proxies : [],
-        icon: group.icon ?? null,
-      };
-    }).filter(Boolean);
+    const groups = MANAGED_GROUPS.map((name) => this.#groupInfo(proxies, name)).filter(Boolean);
     const connections = Array.isArray(data.connections?.connections) ? data.connections.connections : [];
 
     const selected = this.#resolveSelected(proxies, selector?.now ?? 'DIRECT');
@@ -207,6 +214,7 @@ export class AppService {
       selected,
       selectedBy: selector?.now ?? 'DIRECT',
       selectedDelay: selectedNode?.delay ?? null,
+      activeSubscriptionId: state.activeSubscriptionId ?? null,
       groups,
       nodes,
       subscriptions,
@@ -218,12 +226,21 @@ export class AppService {
     };
   }
 
+  #activeSubscriptions(state) {
+    const activeId = typeof state.activeSubscriptionId === 'string' ? state.activeSubscriptionId : null;
+    if (!activeId) return [];
+    const active = state.subscriptions.find((sub) => sub.id === activeId);
+    return active ? [active] : [];
+  }
+
   #collectNodes(state, providers, subscriptions) {
+    const activeIds = new Set(this.#activeSubscriptions(state).map((sub) => sub.id));
     const seen = new Set();
     const nodes = [];
     for (const sub of subscriptions) {
-      if (!sub.ready) continue;
+      if (!activeIds.has(sub.id) || !sub.ready) continue;
       const provider = providers[sub.id];
+      if (!provider || !Array.isArray(provider.proxies)) continue;
       for (const raw of provider.proxies) {
         if (!raw || typeof raw !== 'object' || typeof raw.name !== 'string') continue;
         const name = raw.name;
@@ -235,6 +252,7 @@ export class AppService {
           name,
           type: raw.type ?? 'Unknown',
           providerId: sub.id,
+          providerName: sub.name,
           alive: raw.alive !== false,
           delay: latest && Number.isFinite(latest.delay) && latest.delay > 0 ? latest.delay : null,
         });
@@ -256,6 +274,19 @@ export class AppService {
     return name;
   }
 
+  async getGroups() {
+    const [proxyData, version] = await Promise.all([this.client.getProxies(), this.client.getVersion()]);
+    const proxies = proxyData?.proxies ?? {};
+    const groups = MANAGED_GROUPS.map((name) => this.#groupInfo(proxies, name)).filter(Boolean);
+    const selectorNow = proxies[SELECTOR_NAME]?.now ?? 'DIRECT';
+    return {
+      core: { online: true, version: version?.version ?? null },
+      selected: this.#resolveSelected(proxies, selectorNow),
+      selectedBy: selectorNow,
+      groups,
+    };
+  }
+
   async getNodes() {
     const state = this.store.current();
     const [proxyData, providers, version] = await Promise.all([
@@ -264,21 +295,8 @@ export class AppService {
       this.client.getVersion(),
     ]);
     const proxies = proxyData?.proxies ?? {};
-    const groups = MANAGED_GROUPS.map((name) => {
-      const group = proxies[name];
-      if (!group) return null;
-      return {
-        name,
-        type: group.type,
-        now: group.now ?? null,
-        all: Array.isArray(group.all) ? group.all : Array.isArray(group.proxies) ? group.proxies : [],
-      };
-    }).filter(Boolean);
-    const subscriptions = [];
-    for (const sub of state.subscriptions) {
-      const provider = providers[sub.id] ?? null;
-      subscriptions.push(publicSubscription(sub, provider));
-    }
+    const groups = MANAGED_GROUPS.map((name) => this.#groupInfo(proxies, name)).filter(Boolean);
+    const subscriptions = state.subscriptions.map((sub) => publicSubscription(sub, providers[sub.id] ?? null, { active: sub.id === state.activeSubscriptionId }));
     const nodes = this.#collectNodes(state, providers, subscriptions);
     const selectorNow = proxies[SELECTOR_NAME]?.now ?? 'DIRECT';
     const selected = this.#resolveSelected(proxies, selectorNow);
@@ -287,6 +305,7 @@ export class AppService {
       core: { online: true, version: version?.version ?? null },
       selected,
       selectedBy: selectorNow,
+      activeSubscriptionId: state.activeSubscriptionId ?? null,
       groups,
       nodes,
       subscriptions,
@@ -330,21 +349,51 @@ export class AppService {
     });
   }
 
-  async selectNode(rawName) {
+  #selectableNames(group, groupName) {
+    if (!group) return [];
+    const names = Array.isArray(group.all) ? group.all : Array.isArray(group.proxies) ? group.proxies : [];
+    // Some cores omit DIRECT from the explicit list; it is always safe as a fallback in selector.
+    if (groupName === SELECTOR_NAME && !names.includes('DIRECT')) return [...names, 'DIRECT'];
+    return names;
+  }
+
+  async selectNode(rawName, rawGroup = SELECTOR_NAME) {
     if (typeof rawName !== 'string' || rawName.length === 0 || rawName.length > 512) {
       throw new AppError('节点名称格式不正确。', { status: 400, code: 'INVALID_NODE' });
     }
+    const groupName = typeof rawGroup === 'string' && rawGroup.length > 0 ? rawGroup : SELECTOR_NAME;
+    if (!MANAGED_GROUPS.includes(groupName)) {
+      throw new AppError('不支持切换这个代理组。', { status: 400, code: 'UNKNOWN_GROUP' });
+    }
     const proxyData = await this.client.getProxies();
-    const group = proxyData?.proxies?.[SELECTOR_NAME];
-    if (!group || !Array.isArray(group.all)) throw new CoreError('mihomo 尚未提供节点选择组。', { code: 'GROUP_MISSING' });
-    if (!group.all.includes(rawName) || BUILTIN_NODES.has(rawName) && rawName !== 'DIRECT') {
+    const group = proxyData?.proxies?.[groupName];
+    if (!group) throw new CoreError('mihomo 尚未提供节点选择组。', { code: 'GROUP_MISSING' });
+    const groupType = String(group.type || '').toLowerCase();
+    if (groupType !== 'selector' && groupType !== 'select') {
+      throw new AppError('这个代理组不支持手动切换。', { status: 400, code: 'GROUP_NOT_SELECTABLE' });
+    }
+    const selectable = this.#selectableNames(group, groupName);
+    if (!selectable.includes(rawName)) {
       throw new AppError('这个节点不在当前可用列表中。', { status: 400, code: 'UNKNOWN_NODE' });
     }
-    if (group.all.includes(AUTO_GROUP_NAME) && (rawName === AUTO_GROUP_NAME || rawName === FALLBACK_GROUP_NAME)) {
-      // Auto groups are valid selectable entries. They are intentionally allowed.
+    if (BUILTIN_NODES.has(rawName) && rawName !== 'DIRECT') {
+      throw new AppError('这个节点不在当前可用列表中。', { status: 400, code: 'UNKNOWN_NODE' });
     }
-    await this.client.selectProxy(SELECTOR_NAME, rawName);
-    return { group: SELECTOR_NAME, selected: rawName };
+    await this.client.selectProxy(groupName, rawName);
+    return { group: groupName, selected: rawName };
+  }
+
+  #delayErrorMessage(error) {
+    if (error instanceof CoreError) {
+      if (error.status === 504 || error.status === 408) return '测速超时';
+      if (error.status === 404) return '节点不存在或核心未就绪';
+      if (error.status === 400) return '测速参数被核心拒绝';
+      if (error.status === 401 || error.status === 403) return '核心认证失败';
+      if (error.status >= 500) return `核心错误 (${error.status})`;
+      if (error.status > 0) return `测速失败 (HTTP ${error.status})`;
+      return '核心暂时不可用';
+    }
+    return '测速失败';
   }
 
   async testDelay(rawName, { all = false } = {}) {
@@ -362,9 +411,16 @@ export class AppService {
         try {
           const result = await this.client.delay(node.name, TEST_URL, 6000);
           const delay = Number(result?.delay);
-          results.push({ name: node.name, ok: Number.isFinite(delay) && delay > 0, delay: Number.isFinite(delay) && delay > 0 ? delay : null });
-        } catch {
-          results.push({ name: node.name, ok: false, delay: null });
+          if (Number.isFinite(delay) && delay > 0) {
+            results.push({ name: node.name, ok: true, delay: Math.round(delay) });
+          } else {
+            results.push({ name: node.name, ok: false, delay: null, error: '核心未返回有效延迟' });
+          }
+        } catch (error) {
+          // Single-node failures must not fail the whole batch; auth/core-offline are surfaced by callers.
+          if (error instanceof CoreError && (error.status === 401 || error.status === 403)) throw error;
+          if (error instanceof CoreError && error.code === 'CORE_UNAVAILABLE') throw error;
+          results.push({ name: node.name, ok: false, delay: null, error: this.#delayErrorMessage(error) });
         }
       }
     });
@@ -382,7 +438,12 @@ export class AppService {
       const current = this.store.current();
       const id = newProviderId();
       const sub = { id, name, url, createdAt: new Date().toISOString() };
-      const candidate = { ...current, subscriptions: [...current.subscriptions, sub] };
+      const activeSubscriptionId = current.activeSubscriptionId ?? id;
+      const candidate = {
+        ...current,
+        activeSubscriptionId,
+        subscriptions: [...current.subscriptions, sub],
+      };
       let provider;
       await this.#applyStateChange(candidate, async () => {
         try {
@@ -405,7 +466,7 @@ export class AppService {
         }
       });
       provider = provider ?? await this.#providerFor(id).catch(() => null);
-      return publicSubscription(sub, provider);
+      return publicSubscription(sub, provider, { active: this.store.current().activeSubscriptionId === sub.id });
     });
   }
 
@@ -416,10 +477,36 @@ export class AppService {
       if (!current.subscriptions.some((sub) => sub.id === id)) {
         throw new AppError('这个订阅已经不存在。', { status: 404, code: 'SUBSCRIPTION_NOT_FOUND' });
       }
-      const candidate = { ...current, subscriptions: current.subscriptions.filter((sub) => sub.id !== id) };
+      const subscriptions = current.subscriptions.filter((sub) => sub.id !== id);
+      const activeSubscriptionId = current.activeSubscriptionId === id
+        ? (subscriptions[0]?.id ?? null)
+        : current.activeSubscriptionId;
+      const candidate = { ...current, activeSubscriptionId, subscriptions };
       await this.#applyStateChange(candidate);
       await fs.rm(path.join(path.dirname(this.configPath), 'providers', `${id}.yaml`), { force: true }).catch(() => {});
-      return { deleted: id };
+      return { deleted: id, activeSubscriptionId };
+    });
+  }
+
+  async activateSubscription(rawId) {
+    const id = String(rawId);
+    if (!isValidProviderId(id)) {
+      throw new AppError('订阅标识格式不正确。', { status: 400, code: 'INVALID_SUBSCRIPTION_ID' });
+    }
+    return this.#exclusive(async () => {
+      const current = this.store.current();
+      const sub = current.subscriptions.find((item) => item.id === id);
+      if (!sub) {
+        throw new AppError('这个订阅已经不存在。', { status: 404, code: 'SUBSCRIPTION_NOT_FOUND' });
+      }
+      if (current.activeSubscriptionId === id && this.ready && !this.pendingReload) {
+        const provider = await this.#providerFor(id).catch(() => null);
+        return { activated: id, activeSubscriptionId: id, subscription: publicSubscription(sub, provider, { active: true }) };
+      }
+      const candidate = { ...current, activeSubscriptionId: id };
+      await this.#applyStateChange(candidate);
+      const provider = await this.#providerFor(id).catch(() => null);
+      return { activated: id, activeSubscriptionId: id, subscription: publicSubscription(sub, provider, { active: true }) };
     });
   }
 
@@ -446,7 +533,7 @@ export class AppService {
           code: 'SUBSCRIPTION_EMPTY',
         });
       }
-      return publicSubscription(sub, provider);
+      return publicSubscription(sub, provider, { active: this.store.current().activeSubscriptionId === sub.id });
     });
   }
 }

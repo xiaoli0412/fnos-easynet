@@ -54,18 +54,19 @@ class CaptureResponse {
 test('TrafficHub authenticates upstream SSE, buffers split lines, filters malformed samples, caps history, and detaches clients', async (t) => {
   const requests = [];
   let hold;
+  let finishFirst;
   const baseUrl = await upstream(t, (req, res) => {
     requests.push({ url: req.url, authorization: req.headers.authorization });
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     res.flushHeaders();
     const first = `${JSON.stringify({ up: 10, down: 20, upTotal: 100, downTotal: 200 })}\n`;
     res.write(first.slice(0, 9));
-    setTimeout(() => {
+    finishFirst = () => {
       res.write(first.slice(9));
       res.write('{not-json}\n');
       res.write('{"up":9}\n');
       res.write(`${JSON.stringify({ up: -3, down: 30.8, upTotal: 90, downTotal: 300 })}\n`);
-    }, 15);
+    };
     hold = res;
   });
   const warnings = [];
@@ -99,6 +100,9 @@ test('TrafficHub authenticates upstream SSE, buffers split lines, filters malfor
   assert.equal(response.writes[0], 'retry: 3000\n\n');
   assert.match(response.writes[1], /^event: traffic\ndata: /);
 
+  // Release the remaining samples only after the client attaches, so both
+  // broadcasts are observed even on a slow or loaded test runner.
+  finishFirst();
   await waitFor(() => hub.current.upTotal === 90, { label: 'second valid traffic sample' });
   assert.deepEqual(requests, [{ url: '/traffic', authorization: 'Bearer unit-fanout-secret' }]);
   assert.equal(hub.live, true);

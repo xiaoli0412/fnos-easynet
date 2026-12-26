@@ -100,6 +100,7 @@ export function createRequestHandler({
   passwordStore,
   service,
   trafficHub,
+  diagnostics = null,
   sessionSecret = randomBytes(32),
   logger = console,
 }) {
@@ -220,6 +221,9 @@ export function createRequestHandler({
     if (method === 'GET' && pathname === '/api/nodes') {
       return sendJson(res, 200, await service.getNodes());
     }
+    if (method === 'GET' && pathname === '/api/groups') {
+      return sendJson(res, 200, await service.getGroups());
+    }
     if (method === 'GET' && pathname === '/api/events') {
       // SSE is handled outside the JSON response helpers; the authenticated session uses the same cookie.
       trafficHub.attach(req, res);
@@ -233,11 +237,25 @@ export function createRequestHandler({
       }
       if (pathname === '/api/proxy/select') {
         const body = await readJson(req);
-        return sendJson(res, 200, await service.selectNode(body.name));
+        return sendJson(res, 200, await service.selectNode(body.name, body.group));
       }
       if (pathname === '/api/nodes/delay') {
         const body = await readJson(req);
         return sendJson(res, 200, await service.testDelay(body.name, { all: body.all === true }));
+      }
+      if (pathname === '/api/diagnostics/ip') {
+        if (!diagnostics || typeof diagnostics.probeIp !== 'function') {
+          throw new AppError('诊断服务未启用。', { status: 501, code: 'DIAGNOSTICS_UNAVAILABLE' });
+        }
+        await readJson(req);
+        return sendJson(res, 200, await diagnostics.probeIp());
+      }
+      if (pathname === '/api/diagnostics/services') {
+        if (!diagnostics || typeof diagnostics.probeServices !== 'function') {
+          throw new AppError('诊断服务未启用。', { status: 501, code: 'DIAGNOSTICS_UNAVAILABLE' });
+        }
+        await readJson(req);
+        return sendJson(res, 200, await diagnostics.probeServices());
       }
       if (pathname === '/api/subscriptions') {
         const body = await readJson(req);
@@ -249,6 +267,13 @@ export function createRequestHandler({
         let id;
         try { id = decodeURIComponent(refresh[1]); } catch { id = refresh[1]; }
         return sendJson(res, 200, await service.refreshSubscription(id));
+      }
+      const activate = /^\/api\/subscriptions\/([^/]+)\/activate$/.exec(pathname);
+      if (activate) {
+        await readJson(req);
+        let id;
+        try { id = decodeURIComponent(activate[1]); } catch { id = activate[1]; }
+        return sendJson(res, 200, await service.activateSubscription(id));
       }
     }
     if (method === 'DELETE') {
@@ -267,7 +292,7 @@ export function createRequestHandler({
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       throw new AppError('请求方法不受支持。', { status: 405, code: 'METHOD_NOT_ALLOWED' });
     }
-    const isPage = pathname === '/' || ['/nodes', '/subscriptions', '/settings'].includes(pathname);
+    const isPage = pathname === '/' || ['/nodes', '/subscriptions', '/diagnostics', '/settings'].includes(pathname);
     if (isPage) {
       const filePath = path.join(webRoot, 'index.html');
       const body = await fs.readFile(filePath);

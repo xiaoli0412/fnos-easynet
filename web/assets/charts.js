@@ -12,7 +12,7 @@ export class TrafficChart {
     this.history = [];
     this.hover = null;
     this.frame = null;
-    this.colors = { download: '#339cff', upload: '#00b34a', grid: 'rgba(255,255,255,.07)', text: '#6d6d6d' };
+    this.colors = { download: '#4f9eff', upload: '#ff8d52', grid: 'rgba(255,255,255,.065)', text: '#718090' };
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
     this.onPointerMove = (event) => {
@@ -74,10 +74,10 @@ export class TrafficChart {
   readColors() {
     const styles = getComputedStyle(this.canvas.parentElement || this.canvas);
     this.colors = {
-      download: styles.getPropertyValue('--chart-download').trim() || '#339cff',
-      upload: styles.getPropertyValue('--chart-upload').trim() || '#00b34a',
-      grid: styles.getPropertyValue('--chart-grid').trim() || 'rgba(255,255,255,.07)',
-      text: styles.getPropertyValue('--chart-text').trim() || '#6d6d6d',
+        download: styles.getPropertyValue('--chart-download').trim() || '#4f9eff',
+        upload: styles.getPropertyValue('--chart-upload').trim() || '#ff8d52',
+        grid: styles.getPropertyValue('--chart-grid').trim() || 'rgba(255,255,255,.065)',
+        text: styles.getPropertyValue('--chart-text').trim() || '#718090',
     };
   }
 
@@ -184,7 +184,7 @@ export class TrafficChart {
         const y = pad.top + chartHeight - (Math.min(maxValue, Math.max(0, selected[item.key] || 0)) / maxValue) * chartHeight;
         ctx.beginPath();
         ctx.arc(x, y, 3, 0, Math.PI * 2);
-        ctx.fillStyle = '#131313';
+      ctx.fillStyle = '#11161c';
         ctx.fill();
         ctx.strokeStyle = item.color;
         ctx.lineWidth = 1.5;

@@ -123,7 +123,7 @@ test('subscription lifecycle validates, reloads, refreshes, and removes its prov
   assert.equal(refreshed.nodes, 4);
   assert.equal(fake.updateCounts.get(added.id), 2);
   await providerFile(path.dirname(configPath), added.id);
-  assert.deepEqual(await service.deleteSubscription(added.id), { deleted: added.id });
+  assert.deepEqual(await service.deleteSubscription(added.id), { deleted: added.id, activeSubscriptionId: null });
   assert.deepEqual(store.current().subscriptions, []);
   config = await fs.readFile(configPath, 'utf8');
   assert.doesNotMatch(config, /proxy-providers:/);
@@ -179,11 +179,11 @@ test('node selection validates group membership and delay tests preserve UI orde
   await assert.rejects(service.selectNode(''), (error) => error.code === 'INVALID_NODE' && error.status === 400);
 
   assert.deepEqual(await service.testDelay(HKG), { name: HKG, ok: true, delay: 54 });
-  assert.deepEqual(await service.testDelay(NRT), { name: NRT, ok: false, delay: null });
+  assert.deepEqual(await service.testDelay(NRT), { name: NRT, ok: false, delay: null, error: '测速失败' });
   assert.deepEqual(await service.testDelay(null, { all: true }), {
     results: [
       { name: HKG, ok: true, delay: 54 },
-      { name: NRT, ok: false, delay: null },
+      { name: NRT, ok: false, delay: null, error: '测速失败' },
     ],
   });
   await assert.rejects(service.testDelay(SG), (error) => error.code === 'UNKNOWN_NODE');
@@ -232,4 +232,165 @@ test('reload failure triggers rollback and pending reconciliation when rollback 
   assert.equal(service.pendingReload, false);
   assert.equal(fake.reloadCount, 4);
   assert.equal(fake.configs.tun.enable, false);
+});
+
+
+test('first subscription becomes active; nodes/groups are scoped to active subscription only', async (t) => {
+  const { service, fake, store, configPath } = await fixture(t);
+  await service.initialize();
+
+  const first = await service.addSubscription({ url: 'https://a.example/sub?token=a', name: 'A' });
+  assert.equal(first.active, true);
+  assert.equal(store.current().activeSubscriptionId, first.id);
+
+  // Add a second subscription; active should remain the first.
+  fake.emptyUpdates = false;
+  const second = await service.addSubscription({ url: 'https://b.example/sub?token=b', name: 'B' });
+  assert.equal(second.active, false);
+  assert.equal(store.current().activeSubscriptionId, first.id);
+
+  // Both providers declared in config, but only active provider is used by groups.
+  const config = await fs.readFile(configPath, 'utf8');
+  assert.match(config, new RegExp(`  ${first.id}:`));
+  assert.match(config, new RegExp(`  ${second.id}:`));
+  const selectorUse = config.match(/- name: "节点选择"[\s\S]*?- name: "自动选择"/)[0];
+  assert.match(selectorUse, new RegExp(`use:\\n      - ${first.id}`));
+  assert.doesNotMatch(selectorUse, new RegExp(second.id));
+
+  // Nodes come only from the active subscription (DIRECT is filtered; 2 real nodes per provider).
+  const nodes = await service.getNodes();
+  assert.deepEqual(nodes.nodes.map((n) => n.providerId), [first.id, first.id]);
+  assert.deepEqual(nodes.nodes.map((n) => n.name), ['SG · Edge 03', 'JP · Edge 04']);
+  assert.equal(nodes.activeSubscriptionId, first.id);
+  assert.deepEqual(nodes.subscriptions.map((s) => [s.name, s.active]), [['A', true], ['B', false]]);
+});
+
+test('activateSubscription switches active subscription and is idempotent; invalid ids are rejected', async (t) => {
+  const { service, fake, store, configPath } = await fixture(t);
+  await service.initialize();
+  const a = await service.addSubscription({ url: 'https://a.example/sub', name: 'A' });
+  const b = await service.addSubscription({ url: 'https://b.example/sub', name: 'B' });
+
+  const activated = await service.activateSubscription(b.id);
+  assert.equal(activated.activeSubscriptionId, b.id);
+  assert.equal(activated.subscription.active, true);
+  assert.equal(store.current().activeSubscriptionId, b.id);
+
+  const config = await fs.readFile(configPath, 'utf8');
+  const selectorUse = config.match(/- name: "节点选择"[\s\S]*?- name: "自动选择"/)[0];
+  assert.match(selectorUse, new RegExp(`use:\\n      - ${b.id}`));
+  assert.doesNotMatch(selectorUse, new RegExp(a.id));
+
+  // Nodes now scoped to B (B was added with 1 update => SG, JP, DIRECT; DIRECT filtered out).
+  const nodes = await service.getNodes();
+  assert.deepEqual(nodes.nodes.map((n) => n.providerId), [b.id, b.id]);
+  assert.deepEqual(nodes.nodes.map((n) => n.name), ['SG · Edge 03', 'JP · Edge 04']);
+
+  // Idempotent when already active.
+  const reloadsBefore = fake.reloadCount;
+  const again = await service.activateSubscription(b.id);
+  assert.equal(again.activeSubscriptionId, b.id);
+  assert.equal(fake.reloadCount, reloadsBefore);
+
+  await assert.rejects(service.activateSubscription('easynet-000000000000'), (error) => error.code === 'SUBSCRIPTION_NOT_FOUND' && error.status === 404);
+  await assert.rejects(service.activateSubscription('../bad'), (error) => error.code === 'INVALID_SUBSCRIPTION_ID' && error.status === 400);
+});
+
+test('activateSubscription rolls back on reload failure and preserves previous active selection', async (t) => {
+  const { service, fake, store, configPath } = await fixture(t);
+  await service.initialize();
+  const a = await service.addSubscription({ url: 'https://a.example/sub', name: 'A' });
+  const b = await service.addSubscription({ url: 'https://b.example/sub', name: 'B' });
+  assert.equal(store.current().activeSubscriptionId, a.id);
+
+  fake.reloadFailuresRemaining = 2; // fail candidate reload and fail rollback reload
+  await assert.rejects(service.activateSubscription(b.id), (error) => error.code === 'RUNTIME_RELOAD_FAILED' && error.status === 502);
+  assert.equal(store.current().activeSubscriptionId, a.id);
+  assert.equal(service.pendingReload, true);
+
+  await service.reconcile();
+  assert.equal(service.ready, true);
+  const config = await fs.readFile(configPath, 'utf8');
+  const selectorUse = config.match(/- name: "节点选择"[\s\S]*?- name: "自动选择"/)[0];
+  assert.match(selectorUse, new RegExp(a.id));
+  assert.doesNotMatch(selectorUse, new RegExp(b.id));
+});
+
+test('deleting active subscription selects remaining first; deleting last clears activeSubscriptionId', async (t) => {
+  const { service, store } = await fixture(t);
+  await service.initialize();
+  const a = await service.addSubscription({ url: 'https://a.example/sub', name: 'A' });
+  const b = await service.addSubscription({ url: 'https://b.example/sub', name: 'B' });
+  assert.equal(store.current().activeSubscriptionId, a.id);
+
+  const deletedA = await service.deleteSubscription(a.id);
+  assert.equal(deletedA.activeSubscriptionId, b.id);
+  assert.equal(store.current().activeSubscriptionId, b.id);
+
+  const deletedB = await service.deleteSubscription(b.id);
+  assert.equal(deletedB.activeSubscriptionId, null);
+  assert.equal(store.current().activeSubscriptionId, null);
+
+  const summary = await service.getSummary();
+  assert.equal(summary.activeSubscriptionId, null);
+  assert.deepEqual(summary.nodes, []);
+});
+
+test('getGroups returns managed groups with member counts and current selection', async (t) => {
+  const { service, fake } = await fixture(t, { state: initialState([INITIAL_SUB_ID]) });
+  fake.providers[INITIAL_SUB_ID] = makeProvider();
+  await service.initialize();
+  const result = await service.getGroups();
+  assert.deepEqual(result.core, { online: true, version: 'v-test-1.0' });
+  assert.equal(result.selectedBy, AUTO_GROUP);
+  assert.equal(result.selected, HKG);
+  assert.deepEqual(result.groups.map((g) => [g.name, g.type, g.now, g.memberCount, g.all.length]), [
+    [SELECTOR, 'Selector', AUTO_GROUP, 5, 5],
+    [AUTO_GROUP, 'URLTest', HKG, 2, 2],
+    ['故障转移', 'Fallback', HKG, 2, 2],
+  ]);
+});
+
+test('selectNode supports explicit group selection and rejects unsupported groups', async (t) => {
+  const { service, fake } = await fixture(t, { state: initialState([INITIAL_SUB_ID]) });
+  fake.providers[INITIAL_SUB_ID] = makeProvider();
+  await service.initialize();
+
+  // Selecting inside selector (default) still works.
+  assert.deepEqual(await service.selectNode(NRT), { group: SELECTOR, selected: NRT });
+  assert.equal(fake.proxies[SELECTOR].now, NRT);
+
+  // Unknown group is rejected.
+  await assert.rejects(service.selectNode(HKG, '不存在的组'), (error) => error.code === 'UNKNOWN_GROUP' && error.status === 400);
+
+  // Non-selectable managed group type is rejected (url-test/fallback are not manually switchable by mihomo semantics).
+  await assert.rejects(service.selectNode(HKG, AUTO_GROUP), (error) => error.code === 'GROUP_NOT_SELECTABLE' && error.status === 400);
+});
+
+test('testDelay reports per-node errors without failing the whole batch and preserves order', async (t) => {
+  const { service, fake } = await fixture(t, { state: initialState([INITIAL_SUB_ID]) });
+  fake.providers[INITIAL_SUB_ID] = makeProvider();
+  fake.delayResults.set(HKG, 54);
+  fake.delayResults.set(NRT, new CoreError('timeout', { status: 504, code: 'CORE_HTTP_ERROR' }));
+  await service.initialize();
+
+  const result = await service.testDelay(null, { all: true });
+  assert.deepEqual(result, {
+    results: [
+      { name: HKG, ok: true, delay: 54 },
+      { name: NRT, ok: false, delay: null, error: '测速超时' },
+    ],
+  });
+});
+
+test('testDelay surfaces core auth/offline failures instead of masking them as node failures', async (t) => {
+  const { service, fake } = await fixture(t, { state: initialState([INITIAL_SUB_ID]) });
+  fake.providers[INITIAL_SUB_ID] = makeProvider();
+  await service.initialize();
+
+  fake.delayResults.set(HKG, new CoreError('offline', { code: 'CORE_UNAVAILABLE' }));
+  await assert.rejects(service.testDelay(HKG), (error) => error instanceof CoreError && error.code === 'CORE_UNAVAILABLE');
+
+  fake.delayResults.set(HKG, new CoreError('unauthorized', { status: 401, code: 'CORE_HTTP_ERROR' }));
+  await assert.rejects(service.testDelay(HKG), (error) => error instanceof CoreError && error.status === 401);
 });

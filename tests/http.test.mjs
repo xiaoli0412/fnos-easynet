@@ -16,6 +16,7 @@ const PASSWORD = 'unit-rotated-vulz-73';
 async function server(t, {
   service = {},
   trafficHub = {},
+  diagnostics,
   logger = { info() {}, warn() {}, error() {} },
   passwordStore,
   completePasswordChange = true,
@@ -34,6 +35,7 @@ async function server(t, {
     passwordStore: auth,
     service,
     trafficHub,
+    diagnostics,
     sessionSecret: 'unit-test-session-secret',
     logger,
   });
@@ -408,6 +410,57 @@ test('authenticated API dispatches validated actions and requires same-origin JS
   assert.equal(calls.length, before);
 });
 
+test('diagnostics API is authenticated, same-origin, and returns live probe results', async (t) => {
+  const calls = [];
+  const diagnostics = {
+    probeIp: async () => { calls.push('ip'); return { ok: true, ip: '198.51.100.24', purity: { score: 65 } }; },
+    probeServices: async () => { calls.push('services'); return { ok: true, results: [] }; },
+  };
+  const { base } = await server(t, { diagnostics });
+  const post = (route, cookie, extra = {}) => fetch(`${base}${route}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: base, ...(cookie ? { Cookie: cookie } : {}) },
+    body: '{}',
+    ...extra,
+  });
+
+  for (const route of ['/api/diagnostics/ip', '/api/diagnostics/services']) {
+    const anonymous = await post(route, null);
+    assert.equal(anonymous.status, 401);
+    assert.equal((await json(anonymous)).error.code, 'AUTH_REQUIRED');
+  }
+  assert.deepEqual(calls, []);
+
+  const cookie = await login(base);
+  let response = await post('/api/diagnostics/ip', cookie);
+  assert.equal(response.status, 200);
+  assert.equal((await json(response)).ip, '198.51.100.24');
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  response = await post('/api/diagnostics/services', cookie);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await json(response), { ok: true, results: [] });
+  assert.deepEqual(calls, ['ip', 'services']);
+
+  response = await post('/api/diagnostics/ip', cookie, { headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example', Cookie: cookie } });
+  assert.equal(response.status, 403);
+  assert.equal((await json(response)).error.code, 'ORIGIN_MISMATCH');
+  assert.equal(calls.length, 2);
+});
+
+test('diagnostics API reports unavailable when no probe service is wired', async (t) => {
+  const { base } = await server(t);
+  const cookie = await login(base);
+  for (const route of ['/api/diagnostics/ip', '/api/diagnostics/services']) {
+    const response = await fetch(`${base}${route}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: base, Cookie: cookie },
+      body: '{}',
+    });
+    assert.equal(response.status, 501);
+    assert.equal((await json(response)).error.code, 'DIAGNOSTICS_UNAVAILABLE');
+  }
+});
+
 test('service exceptions map to stable envelopes without leaking internals or secrets', async (t) => {
   const errors = [];
   const { base } = await server(t, {
@@ -474,13 +527,13 @@ test('traffic stream is cookie-protected and delegates only after authentication
 
 test('static shell, type-safe assets, immutable fonts, and path traversal rejection', async (t) => {
   const { base } = await server(t);
-  for (const route of ['/', '/nodes', '/subscriptions', '/settings', '/history/unknown-client-route']) {
+  for (const route of ['/', '/nodes', '/subscriptions', '/diagnostics', '/settings', '/history/unknown-client-route']) {
     const response = await fetch(`${base}${route}`);
     assert.equal(response.status, 200, route);
     assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
     assert.equal(response.headers.get('x-frame-options'), 'DENY');
     assert.equal(response.headers.get('cache-control'), 'no-cache');
-    assert.match(await response.text(), /console\.css/);
+    assert.match(await response.text(), /assets\/operator\.css/);
   }
   const head = await fetch(`${base}/`, { method: 'HEAD' });
   assert.equal(head.status, 200);
@@ -490,7 +543,7 @@ test('static shell, type-safe assets, immutable fonts, and path traversal reject
   assert.equal(app.headers.get('content-type'), 'text/javascript; charset=utf-8');
   assert.equal(app.headers.get('cache-control'), 'no-cache');
   assert.ok((await app.text()).length > 1000);
-  const css = await fetch(`${base}/assets/console.css`);
+  const css = await fetch(`${base}/assets/operator.css`);
   assert.equal(css.status, 200);
   assert.equal(css.headers.get('content-type'), 'text/css; charset=utf-8');
   assert.ok((await css.text()).length > 1000);
@@ -515,4 +568,57 @@ test('static shell, type-safe assets, immutable fonts, and path traversal reject
   const method = await fetch(`${base}/`, { method: 'POST' });
   assert.equal(method.status, 405);
   assert.equal((await json(method)).error.code, 'METHOD_NOT_ALLOWED');
+});
+
+test('dispatches subscription activation and groups API', async (t) => {
+  const calls = [];
+  const service = {
+    getGroups: async () => { calls.push(['groups']); return { groups: [], selected: 'DIRECT', selectedBy: 'DIRECT', core: { online: true, version: 'v-test' } }; },
+    activateSubscription: async (id) => { calls.push(['activate', id]); return { activated: id, activeSubscriptionId: id }; },
+    getSummary: async () => ({ core: { online: true }, subscriptions: [] }),
+  };
+  const { base } = await server(t, { service });
+  const cookie = await login(base);
+
+  let response = await fetch(`${base}/api/groups`, { headers: { Cookie: cookie } });
+  assert.equal(response.status, 200);
+  const groups = await json(response);
+  assert.deepEqual(groups.groups, []);
+  assert.equal(groups.selected, 'DIRECT');
+
+  response = await fetch(`${base}/api/subscriptions/easynet-abcdef012345/activate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: base },
+    body: '{}',
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await json(response), { activated: 'easynet-abcdef012345', activeSubscriptionId: 'easynet-abcdef012345' });
+
+  // origin required
+  response = await fetch(`${base}/api/subscriptions/easynet-abcdef012345/activate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: 'https://evil.example' },
+    body: '{}',
+  });
+  assert.equal(response.status, 403);
+  assert.equal((await json(response)).error.code, 'ORIGIN_MISMATCH');
+
+  assert.deepEqual(calls, [['groups'], ['activate', 'easynet-abcdef012345']]);
+});
+
+test('proxy/select forwards optional group to service', async (t) => {
+  const calls = [];
+  const service = {
+    selectNode: async (name, group) => { calls.push(['select', name, group]); return { group: group || '节点选择', selected: name }; },
+  };
+  const { base } = await server(t, { service });
+  const cookie = await login(base);
+  const response = await fetch(`${base}/api/proxy/select`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: base },
+    body: JSON.stringify({ name: 'HK-1', group: '节点选择' }),
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await json(response), { group: '节点选择', selected: 'HK-1' });
+  assert.deepEqual(calls, [['select', 'HK-1', '节点选择']]);
 });

@@ -31,7 +31,7 @@ const sub = {
 };
 
 test('default state and provider identities stay inside the documented contract', () => {
-  assert.deepEqual(createDefaultState(), { version: 1, mode: 'proxy', subscriptions: [] });
+  assert.deepEqual(createDefaultState(), { version: 1, mode: 'proxy', activeSubscriptionId: null, subscriptions: [] });
   assert.deepEqual(MODES, ['proxy', 'tun']);
   assert.deepEqual(MANAGED_GROUPS, [SELECTOR_NAME, AUTO_GROUP_NAME, FALLBACK_GROUP_NAME]);
   const first = newProviderId();
@@ -53,13 +53,15 @@ test('proxy config is complete, private-key-safe, and has no empty provider sect
   assert.match(text, /\n  listen: 127\.0\.0\.1:1053\n/);
   assert.doesNotMatch(text, /proxy-providers:/);
   assert.match(text, /- name: "节点选择"\n    type: select\n    proxies:\n      - DIRECT\n/);
+  assert.match(text, /nameserver-policy:\n    "\+\.fnnas\.com":\n      - https:\/\/dns\.alidns\.com\/dns-query\n      - https:\/\/doh\.pub\/dns-query\n    "\+\.fnnas\.cn":\n      - https:\/\/dns\.alidns\.com\/dns-query\n      - https:\/\/doh\.pub\/dns-query\n    "\+\.fnos\.net":\n      - https:\/\/dns\.alidns\.com\/dns-query\n      - https:\/\/doh\.pub\/dns-query\n/);
+  assert.match(text, /- DOMAIN-SUFFIX,local,DIRECT\n  - DOMAIN-SUFFIX,fnnas\.com,DIRECT\n  - DOMAIN-SUFFIX,fnnas\.cn,DIRECT\n  - DOMAIN-SUFFIX,fnos\.net,DIRECT\n  - IP-CIDR,127\.0\.0\.0\/8,DIRECT,no-resolve/);
   assert.match(text, /- IP-CIDR,192\.168\.0\.0\/16,DIRECT,no-resolve/);
   assert.match(text, new RegExp(`- MATCH,${SELECTOR_NAME}\\n$`));
   assert.equal(yamlString('a"b\\c\nd'), '"a\\"b\\\\c\\nd"');
 });
 
 test('TUN config and subscriptions are rendered from persisted state with escaping', () => {
-  const state = { version: 1, mode: 'tun', subscriptions: [sub] };
+  const state = { version: 1, mode: 'tun', activeSubscriptionId: sub.id, subscriptions: [sub] };
   const text = renderConfig(state, options);
   assert.match(text, /\ntun:\n  enable: true\n/);
   assert.match(text, /  route-exclude-address:\n    - 192\.168\.0\.0\/16\n    - 10\.0\.0\.0\/8\n    - 172\.16\.0\.0\/12\n    - 100\.64\.0\.0\/10\n  mtu: 1500\n/);
@@ -101,21 +103,32 @@ test('subscription names use host fallback, trim, and reject control characters'
 });
 
 test('publicSubscription never exposes the subscription URL or controller internals', () => {
-  const finished = { ...makeProviderStub(), updatedAt: '2026-12-25T12:34:00.000Z' };
-  const visible = publicSubscription(sub, finished);
-  assert.deepEqual(Object.keys(visible).sort(), ['createdAt', 'host', 'id', 'name', 'nodes', 'ready', 'updatedAt']);
+  const finished = {
+    ...makeProviderStub(),
+    updatedAt: '2026-12-25T12:34:00.000Z',
+    subscriptionInfo: { Upload: 123, Download: 456, Total: 789, Expire: 1893456000 },
+  };
+  const visible = publicSubscription(sub, finished, { active: true });
+  assert.deepEqual(Object.keys(visible).sort(), ['active', 'createdAt', 'host', 'id', 'name', 'nodes', 'ready', 'traffic', 'updatedAt']);
+  assert.equal(visible.active, true);
   assert.equal(visible.host, 'subscribe.example');
   assert.equal(visible.ready, true);
   assert.equal(visible.nodes, finished.proxies.length);
+  assert.deepEqual(visible.traffic, { upload: 123, download: 456, total: 789, expireAt: '2030-01-01T00:00:00.000Z' });
   const serialized = JSON.stringify(visible);
   assert.equal(serialized.includes('token'), false);
   assert.equal(serialized.includes(sub.url), false);
   assert.equal(serialized.includes(options.secret), false);
 
-  const absent = publicSubscription(sub, { proxies: [], updatedAt: '0001-01-01T00:00:00Z' });
+  const absent = publicSubscription(sub, { proxies: [], updatedAt: '0001-01-01T00:00:00Z', subscriptionInfo: { Upload: 0, Download: 0, Total: 0, Expire: 0 } });
+  assert.equal(absent.active, false);
   assert.equal(absent.ready, false);
   assert.equal(absent.nodes, 0);
   assert.equal(absent.updatedAt, null);
+  assert.deepEqual(absent.traffic, { upload: 0, download: 0, total: 0, expireAt: null });
+
+  const missing = publicSubscription(sub, null);
+  assert.equal(missing.traffic, null);
 });
 
 function makeProviderStub() {
@@ -124,3 +137,32 @@ function makeProviderStub() {
     proxies: [{ name: '节点 A', type: 'Vless' }, { name: '节点 B', type: 'Trojan' }],
   };
 }
+
+test('renderConfig keeps all providers declared but only uses the active provider in managed groups', () => {
+  const subA = { ...sub, id: 'easynet-aaaaaaaaaaaa', name: 'A' };
+  const subB = { ...sub, id: 'easynet-bbbbbbbbbbbb', name: 'B', url: 'https://b.example/sub?token=2' };
+  const state = { version: 1, mode: 'proxy', activeSubscriptionId: subB.id, subscriptions: [subA, subB] };
+  const text = renderConfig(state, options);
+
+  // Both providers declared so refresh/info can still see them.
+  assert.match(text, /\n  easynet-aaaaaaaaaaaa:\n    type: http\n/);
+  assert.match(text, /\n  easynet-bbbbbbbbbbbb:\n    type: http\n/);
+
+  // Only active provider is referenced by managed groups.
+  const selectorBlock = text.match(/- name: "节点选择"[\s\S]*?- name: "自动选择"/)[0];
+  assert.match(selectorBlock, /use:\n      - easynet-bbbbbbbbbbbb\n/);
+  assert.doesNotMatch(selectorBlock, /easynet-aaaaaaaaaaaa/);
+
+  const autoBlock = text.match(/- name: "自动选择"[\s\S]*?- name: "故障转移"/)[0];
+  assert.match(autoBlock, /use:\n      - easynet-bbbbbbbbbbbb\n/);
+  assert.doesNotMatch(autoBlock, /easynet-aaaaaaaaaaaa/);
+});
+
+test('renderConfig without active subscription exposes no selectable provider-backed nodes', () => {
+  const state = { version: 1, mode: 'proxy', activeSubscriptionId: null, subscriptions: [sub] };
+  const text = renderConfig(state, options);
+  assert.match(text, /\nproxy-providers:\n  easynet-a1b2c3d4e5f6:\n/);
+  assert.match(text, /- name: "节点选择"\n    type: select\n    proxies:\n      - DIRECT\n/);
+  assert.doesNotMatch(text, /- name: "自动选择"/);
+  assert.doesNotMatch(text, /use:\n      - easynet-a1b2c3d4e5f6/);
+});

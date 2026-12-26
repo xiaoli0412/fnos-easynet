@@ -24,7 +24,24 @@ function normalizeState(raw, filePath) {
     }
     return { id: item.id, name: item.name, url: item.url, createdAt: item.createdAt };
   });
-  return { version: 1, mode: raw.mode, subscriptions };
+
+  let activeSubscriptionId;
+  if (raw.activeSubscriptionId === undefined || (raw.activeSubscriptionId === null && subscriptions.length > 0)) {
+    // Lossless migration for v1/handcrafted state files that predate subscription activation.
+    activeSubscriptionId = subscriptions.length > 0 ? subscriptions[0].id : null;
+  } else if (raw.activeSubscriptionId === null) {
+    activeSubscriptionId = null;
+  } else if (typeof raw.activeSubscriptionId === 'string' && isValidProviderId(raw.activeSubscriptionId)) {
+    activeSubscriptionId = raw.activeSubscriptionId;
+  } else {
+    throw new AppError('状态文件包含非法的激活订阅标识。', { status: 500, code: 'STATE_CORRUPT' });
+  }
+
+  if (activeSubscriptionId !== null && !seen.has(activeSubscriptionId)) {
+    throw new AppError('状态文件中的激活订阅不存在。', { status: 500, code: 'STATE_CORRUPT' });
+  }
+
+  return { version: 1, mode: raw.mode, activeSubscriptionId, subscriptions };
 }
 
 export class StateStore {

@@ -1,15 +1,15 @@
 {
   "name": "fnos-easynet",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
-  "description": "EasyNet — an OpenCode-inspired mihomo control console for fnOS.",
+  "description": "EasyNet — a lightweight mihomo operations console for fnOS with live traffic, policy control, and exit diagnostics.",
   "engines": {
     "node": ">=20.11"
   },
   "scripts": {
     "start": "node src/server.js",
     "test": "node --test",
-    "check": "node --check src/server.js && node --check src/http.js && node --check src/app-service.js && node --check web/assets/app.js && node --check web/assets/api.js && node --check web/assets/charts.js && node --check web/assets/format.js"
+    "check": "node --check src/server.js && node --check src/http.js && node --check src/app-service.js && node --check src/profile.js && node --check src/state-store.js && node --check src/mihomo-client.js && node --check src/diagnostics.js && node --check src/diagnostics-service.js && node --check src/node-geo.js && node --check web/assets/app.js && node --check web/assets/api.js && node --check web/assets/charts.js && node --check web/assets/format.js && node --check web/assets/geo.js && node --check web/assets/atlas.js && node --check web/assets/node-geo.js"
   }
 }

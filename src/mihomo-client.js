@@ -69,8 +69,15 @@ export class MihomoClient {
   }
 
   async delay(name, url, timeoutMs = 8000) {
-    const query = new URLSearchParams({ url, timeout: String(Math.max(1000, timeoutMs - 1000)) });
-    return this.request(`/proxies/${encodeURIComponent(name)}/delay?${query}`, { timeoutMs: timeoutMs + 1000 });
+    const boundedTimeout = Math.max(1000, Math.min(30000, Number(timeoutMs) || 8000));
+    const query = new URLSearchParams({ url, timeout: String(boundedTimeout) });
+    const result = await this.request(`/proxies/${encodeURIComponent(name)}/delay?${query}`, {
+      timeoutMs: boundedTimeout + 2000,
+    });
+    if (!result || !Number.isFinite(Number(result.delay))) {
+      throw new CoreError('mihomo 未返回有效的延迟数据。', { code: 'CORE_BAD_RESPONSE' });
+    }
+    return { delay: Math.round(Number(result.delay)), message: result.message };
   }
 
   getConnections() {

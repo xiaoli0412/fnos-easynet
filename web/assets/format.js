@@ -46,9 +46,7 @@ export function formatBytes(bytes) {
 
 export function formatDelay(delay) {
   if (delay === null || delay === undefined || !Number.isFinite(Number(delay)) || Number(delay) <= 0) return null;
-  const value = Number(delay);
-  if (value >= 1000) return `${(value / 1000).toFixed(2)} s`;
-  return `${Math.round(value)} ms`;
+  return `${Math.max(1, Math.round(Number(delay)))} ms`;
 }
 
 export function delayClass(delay) {
@@ -86,6 +84,27 @@ export function formatClock(date = new Date()) {
   return new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(date);
 }
 
+export function formatDuration(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (days) return `${days} 天 ${hours} 小时`;
+  if (hours) return `${hours} 小时 ${minutes} 分`;
+  if (minutes) return `${minutes} 分 ${secs} 秒`;
+  return `${secs} 秒`;
+}
+
+export function formatDateTimeShort(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(date);
+}
+
 export function nodeTypeLabel(type) {
   const labels = {
     Shadowsocks: 'SS', ShadowsocksR: 'SSR', Vmess: 'VMess', Vless: 'VLESS', Trojan: 'Trojan',
@@ -96,20 +115,6 @@ export function nodeTypeLabel(type) {
 
 export function policyLabel(type) {
   return { URLTest: '自动择优', Fallback: '故障转移', Selector: '手动选择' }[type] || type || '策略组';
-}
-
-export function monogram(name) {
-  const text = String(name || '').trim();
-  if (!text) return 'E';
-  const ascii = text.match(/[A-Za-z0-9]/g);
-  if (ascii && ascii.length >= 1 && /^[\x00-\x7F]/.test(text)) return ascii.slice(0, 2).join('').toUpperCase();
-  return Array.from(text)[0] || 'E';
-}
-
-export function toneIndex(name) {
-  let hash = 0;
-  for (const character of String(name || '')) hash = (hash * 31 + character.codePointAt(0)) >>> 0;
-  return hash % 5;
 }
 
 export function routeLabel(name) {

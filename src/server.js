@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { AppService } from './app-service.js';
+import { createDiagnosticsService } from './diagnostics-service.js';
 import { createRequestHandler } from './http.js';
 import { MihomoClient } from './mihomo-client.js';
 import { DEFAULT_INITIAL_PASSWORD, PasswordStore } from './password-store.js';
@@ -66,11 +67,13 @@ export async function startServer(env = process.env, logger = console) {
     logger,
   });
   const hub = new TrafficHub({ client, logger });
+  const diagnostics = createDiagnosticsService({ proxyPort: config.runtimeOptions.mixedPort });
   const requestHandler = createRequestHandler({
     webRoot: config.webRoot,
     passwordStore,
     service,
     trafficHub: hub,
+    diagnostics,
     sessionSecret: config.sessionSecret,
     logger,
   });

@@ -111,8 +111,9 @@ export class FakeMihomoClient {
     return null;
   }
 
-  async delay(name) {
+  async delay(name, url, timeoutMs) {
     this.#online();
+    this.lastDelay = { name, url, timeoutMs };
     const result = this.delayResults.get(name);
     if (result instanceof Error) throw result;
     if (result === undefined) throw new CoreError('proxy missing', { status: 404, code: 'CORE_HTTP_ERROR' });
@@ -120,16 +121,18 @@ export class FakeMihomoClient {
   }
 }
 
-export function initialState(subscriptions = []) {
+export function initialState(subscriptions = [], { activeSubscriptionId } = {}) {
+  const normalized = subscriptions.map((id) => ({
+    id,
+    name: '本地订阅',
+    url: `https://subscriptions.example/${id}?token=not-public`,
+    createdAt: '2026-12-25T10:00:00.000Z',
+  }));
   return {
     version: 1,
     mode: 'proxy',
-    subscriptions: subscriptions.map((id) => ({
-      id,
-      name: '本地订阅',
-      url: `https://subscriptions.example/${id}?token=not-public`,
-      createdAt: '2026-12-25T10:00:00.000Z',
-    })),
+    activeSubscriptionId: activeSubscriptionId === undefined ? (normalized[0]?.id ?? null) : activeSubscriptionId,
+    subscriptions: normalized,
   };
 }
 
