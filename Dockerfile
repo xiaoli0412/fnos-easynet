@@ -10,9 +10,10 @@ RUN sed -i "s|http://deb.debian.org/debian|${APT_MIRROR}|g" /etc/apt/sources.lis
     && apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl gzip \
     && rm -rf /var/lib/apt/lists/*
+# Use the compatible build so the image also runs on x86-64 CPUs without v3.
 RUN set -eu; \
     case "${TARGETARCH}${TARGETVARIANT}" in \
-      amd64|amd64v*) MIHOMO_ARCH=amd64 ;; \
+      amd64|amd64v*) MIHOMO_ARCH=amd64-compatible ;; \
       arm64|arm64v*) MIHOMO_ARCH=arm64 ;; \
       armv7) MIHOMO_ARCH=armv7 ;; \
       arm) MIHOMO_ARCH=armv7 ;; \
