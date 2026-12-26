@@ -98,6 +98,10 @@ npm test
 
 本地预览需要 Node.js 22、可用的 mihomo 内核及测试配置。自动化测试覆盖配置生成、订阅与节点生命周期、模式切换及失败回滚、登录限速与同源校验、静态资源边界、真实本地 SSE 上游与客户端的流量汇聚；界面通过真实浏览器在桌面与 390 / 320 像素宽度下验收。
 
+### 真实 fnOS 环境
+
+本项目已在局域网的一台真实 fnOS 主机上完成 Docker 构建、部署与端到端验证（2026-12-26）：旧款 x86-64 CPU 运行官方 `mihomo v1.19.35 compatible` 构建；订阅加载出 72 个节点；Web 控制台经真实浏览器登录，桌面与 390px 移动端四页可用；规则代理与 TUN 均实际转发 HTTPS，TUN 同时承接 fnOS 宿主进程与容器内进程的透明出站。记录见 [真实环境验证](docs/verification.md)。
+
 ## 说明
 
 EasyNet 是独立管理界面，不内置 metacubexd。mihomo 为其运行的核心，遵循各自的许可证；详见 [mihomo](https://github.com/MetaCubeX/mihomo)。

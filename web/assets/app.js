@@ -452,7 +452,7 @@ function templateOverview() {
           </div>
           <dl class="route-meta">
             <div><dt>分流模式</dt><dd>${modeLabel}</dd></div>
-            <div><dt>可用节点</dt><dd>${formatCount(nodes.length)} 条</dd></div>
+            <div><dt>已加载节点</dt><dd>${formatCount(nodes.length)} 条</dd></div>
           </dl>
           <a class="btn btn-soft btn-wide route-action" href="/nodes" data-route="/nodes"><span>${direct ? '查看节点' : '管理节点'}</span>${icon('arrow')}</a>
         </section>
@@ -461,7 +461,7 @@ function templateOverview() {
       <div class="overview-bottom">
         <section class="console-card routes-panel" aria-labelledby="quick-routes-heading">
           <header class="card-header">
-            <div class="card-title-group"><h2 id="quick-routes-heading">可用节点</h2><p>${nodes.length > 0 ? '优先显示当前出口与最近使用的节点。' : '从订阅中拉取的代理节点。'}</p></div>
+            <div class="card-title-group"><h2 id="quick-routes-heading">已加载节点</h2><p>${nodes.length > 0 ? '优先显示当前出口与最近使用的节点。' : '从订阅中拉取的代理节点。'}</p></div>
             <a class="text-link" href="/nodes" data-route="/nodes">全部节点 ${icon('arrow')}</a>
           </header>
           ${nodes.length > 0 ? `
@@ -1090,7 +1090,7 @@ async function handleAddSubscription() {
     state.nodes = null;
     await refreshSummary({ silent: true });
     state.subBusy = false;
-    toast(`「${added.name}」已接入，${added.nodes} 条线路已就绪。`, 'success');
+    toast(`「${added.name}」已接入，${added.nodes} 条线路已加载。`, 'success');
     if (state.route === '/subscriptions') renderCurrentRoute();
   } catch (error) {
     state.subBusy = false;
