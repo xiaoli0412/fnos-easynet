@@ -1,0 +1,15 @@
+{
+  "name": "fnos-easynet",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "EasyNet — an OpenCode-inspired mihomo control console for fnOS.",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test",
+    "check": "node --check src/server.js && node --check src/http.js && node --check src/app-service.js && node --check web/assets/app.js && node --check web/assets/api.js && node --check web/assets/charts.js && node --check web/assets/format.js"
+  }
+}

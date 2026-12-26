@@ -1,207 +1,104 @@
-# fnos-easynet
+# EasyNet
 
-为飞牛OS (fnOS) 量身打造的 Docker 化网络代理解决方案。
+面向飞牛 fnOS 的 mihomo 控制台：一个容器内运行 mihomo 内核与零依赖的 Node.js 管理服务，用订阅管理出站线路，并通过 Web 界面实时查看流量、延迟与运行模式。
 
-## 特性
+![EasyNet 控制台概览](docs/screenshots/desktop-overview.png)
 
-- **双模式支持**: TUN 透明代理模式 + HTTP/SOCKS5 代理模式，一键切换
-- **可视化面板**: 现代化 Web 管理界面，实时监控流量与连接状态
-- **mihomo 内核**: 基于 [mihomo](https://github.com/MetaCubeX/mihomo) (Clash Meta)，支持多种主流协议
-- **metacubexd 面板**: 集成 [metacubexd](https://github.com/MetaCubeX/metacubexd) 高级配置面板
-- **飞牛OS适配**: 针对 fnOS (Debian) 优化，完美兼容 Docker 管理界面
-- **订阅管理**: 内置订阅链接管理，支持自动更新节点
-- **零配置启动**: 提供默认配置，开箱即用
+## 界面
+
+界面以 [opencode.ai](https://opencode.ai/) 和 [OpenCode Mobile](https://opencode.ai/mobile) 为设计参考，使用近黑背景、细描边、高对比度单色控件与紧凑的终端式数据排版：
+
+- **概览**：实时上下行速率、活动连接、当前延迟、90 秒流量曲线、代理模式与当前出口。
+- **节点**：选择当前出口、测试单个节点延迟或测试全部节点。
+- **订阅**：添加、更新和移除 mihomo 订阅，保留完整地址与服务端隔离。
+- **设置**：切换规则代理 / 虚拟网卡模式，查看核心与会话信息。
+
+桌面端使用固定侧栏；小屏改为顶部导航与抽屉，操作按钮和大号数据完整保留。界面字体随仓库分发，不依赖外部 CDN。
 
 ## 快速开始
 
-### 1. 克隆仓库
+需要 Docker Compose，以及 fnOS 上的 Docker 管理权限。
 
 ```bash
-git clone https://github.com/your-username/fnos-easynet.git
-cd fnos-easynet
+cp .env.example .env
 ```
 
-### 2. 配置订阅
-
-编辑 `config/config.yaml`，取消注释 `proxy-providers` 部分并填入你的订阅链接：
-
-```yaml
-proxy-providers:
-  my-sub:
-    type: http
-    url: "https://your-subscription-url.com/link"
-    interval: 3600
-    path: ./providers/my-sub.yaml
-    health-check:
-      enable: true
-      interval: 600
-      url: https://www.gstatic.com/generate_204
-```
-
-### 3. 启动服务
+编辑 `.env`，替换 `APP_PASSWORD` 与 `MIHOMO_API_SECRET`。可使用 `openssl rand -base64 36` 生成随机值。然后启动：
 
 ```bash
-docker compose up -d
+docker compose up -d --build
+docker compose logs -f easynet
 ```
 
-### 4. 访问面板
+打开 `http://<fnOS 地址>:8080`，使用 `.env` 中设置的 `APP_PASSWORD` 登录。应用状态与生成的 mihomo 配置保存在 `./config`。
 
-浏览器打开 `http://飞牛IP:9090` 进入管理面板。
+## 端口与模式
 
-## 飞牛OS 部署指南
+| 端口 | 暴露范围 | 用途 |
+| --- | --- | --- |
+| `8080` | 主机 | EasyNet Web 控制台与登录会话 |
+| `7890` | 主机 | mihomo 混合代理入口，支持 HTTP 与 SOCKS5 |
+| `9097` | 仅容器内部 | Web 服务调用 mihomo 的内部控制器 |
+| `1053` | 仅容器内部 | mihomo DNS |
 
-### 方式一: SSH 命令行部署
+- **规则代理（Proxy）**：按规则通过 `7890` 混合端口提供服务；应用需主动将代理指向 `http://<fnOS 地址>:7890` 或 `socks5://<fnOS 地址>:7890`。
+- **虚拟网卡（TUN）**：由 mihomo 创建虚拟网卡接管本机流量。Compose 已传入 `/dev/net/tun`，并添加 `NET_ADMIN`、`NET_RAW` 与 IPv4 转发；切换失败时恢复原模式。
 
-```bash
-# SSH 连接飞牛OS
-ssh root@你的飞牛IP
+## 配置
 
-# 创建项目目录
-mkdir -p /vol1/docker/fnos-easynet
-cd /vol1/docker/fnos-easynet
+主要环境变量见 [.env.example](.env.example)。`SESSION_SECRET` 可固定登录会话签名密钥；留空时会在每次容器重启后使旧会话失效。
 
-# 克隆仓库
-git clone https://github.com/your-username/fnos-easynet.git .
-
-# 编辑配置
-vi config/config.yaml
-
-# 启动
-docker compose up -d
-```
-
-### 方式二: 飞牛OS Docker 管理界面
-
-1. 打开飞牛OS管理界面 → Docker → Compose
-2. 新建项目，名称填写 `fnos-easynet`
-3. 上传 `docker-compose.yml` 和 `config/config.yaml`
-4. 点击部署
-
-## 端口说明
-
-| 端口 | 协议 | 说明 |
-|------|------|------|
-| 9090 | HTTP | 管理面板 (Web UI) |
-| 7890 | HTTP/SOCKS5 | 混合代理端口 |
-| 7891 | SOCKS5 | SOCKS5 代理端口 |
-| 9097 | HTTP | mihomo RESTful API |
-
-## 代理模式说明
-
-### 代理模式 (Proxy Mode)
-
-应用层代理模式，通过 HTTP/SOCKS5 端口提供代理服务。需要在应用中手动配置代理地址。
-
-- **HTTP 代理**: `http://飞牛IP:7890`
-- **SOCKS5 代理**: `socks5://飞牛IP:7891`
-
-适用于单个应用的代理需求，兼容性最佳。
-
-### TUN 模式 (TUN Mode)
-
-虚拟网卡透明代理模式，创建 `tun0` 虚拟网卡接管系统全部网络流量。
-
-- 无需逐个应用配置，全局生效
-- 需要 `NET_ADMIN` 权限
-- 适合全局代理需求
-
-> **注意**: TUN 模式需要容器具有 `NET_ADMIN` 和 `SYS_ADMIN` 权限。docker-compose.yml 已默认配置。
-
-## 旁路由模式
-
-如需将飞牛OS作为旁路由使用，修改 docker-compose.yml：
-
-```yaml
-services:
-  fnos-easynet:
-    network_mode: host  # 使用主机网络模式
-    # 注释掉 ports 部分
-```
-
-然后在飞牛OS网络设置中将网关指向代理网关地址。
+- 修改管理密码或内部密钥后，更新 `.env` 并重建/重启容器。
+- 订阅 URL 仅保存在服务端状态与配置中，列表仅返回名称、域名、节点数与更新时间。
+- `./config` 挂载到容器 `/config`，包含 `config.yaml`、`easynet-state.json` 及 mihomo 订阅缓存。
 
 ## 项目结构
 
-```
+```text
 fnos-easynet/
-├── Dockerfile              # 多阶段构建
-├── docker-compose.yml      # Docker Compose 配置
-├── server.js               # Node.js 管理服务器 (零依赖)
-├── web/                    # Web 管理面板
-│   ├── index.html          # 仪表盘页面
-│   ├── css/
-│   │   └── style.css       # 样式 (fnOS 暗色主题)
-│   └── js/
-│       └── app.js          # 前端逻辑
-├── config/
-│   ├── config.yaml         # mihomo 配置
-│   └── supervisord.conf    # 进程管理配置
+├── Dockerfile                    # mihomo + Node.js 运行镜像
+├── docker-compose.yml            # fnOS 部署示例
+├── package.json                  # 无第三方依赖，Node.js 内置测试
 ├── scripts/
-│   └── start.sh            # 启动脚本
-├── .env.example            # 环境变量示例
-├── .gitignore
-└── README.md
+│   ├── bootstrap-config.mjs      # 生成初始 mihomo 配置
+│   ├── docker-entrypoint.sh      # 启动并监督两个进程
+│   └── wait-for-core.mjs         # 等待核心 API 可用
+├── src/
+│   ├── server.js                 # HTTP 与静态资源服务
+│   ├── http.js                   # API、登录限速与安全响应头
+│   ├── app-service.js            # 订阅、节点、代理模式编排
+│   ├── mihomo-client.js          # mihomo 控制器 API 客户端
+│   ├── traffic-hub.js            # 内核流量流汇聚与同源 SSE 分发
+│   ├── profile.js                # 配置生成与校验
+│   ├── state-store.js            # 原子持久化状态
+│   └── errors.js
+├── tests/                        # Node.js 内置测试
+├── docs/screenshots/             # 桌面与移动界面截图
+└── web/
+    ├── index.html                # 应用壳、SVG 图标与确认对话框
+    ├── favicon.svg
+    ├── fonts/                    # 本地界面字体
+    └── assets/
+        ├── console.css           # OpenCode 风格响应式设计系统
+        ├── app.js                # 路由、模板与前端状态
+        ├── api.js                # 认证与 API 封装
+        ├── charts.js             # 实时流量画布
+        └── format.js             # 数值与时间格式化
 ```
 
-## 技术栈
-
-- **代理内核**: [mihomo](https://github.com/MetaCubeX/mihomo) (Clash Meta)
-- **Web 面板**: [metacubexd](https://github.com/MetaCubeX/metacubexd)
-- **管理后端**: Node.js (零外部依赖)
-- **前端**: 原生 HTML/CSS/JS (fnOS 暗色主题)
-- **容器**: Docker + supervisord
-- **适配**: 飞牛OS (fnOS) - 基于 Debian
-
-## 构建
+## 验证
 
 ```bash
-# 本地构建
-docker build -t fnos-easynet .
-
-# 运行
-docker run -d \
-  --name fnos-easynet \
-  -p 9090:9090 \
-  -p 7890:7890 \
-  -p 7891:7891 \
-  -p 9097:9097 \
-  --cap-add=NET_ADMIN \
-  -v ./config:/etc/mihomo \
-  -v ./data:/data \
-  fnos-easynet
+npm run check
+npm test
 ```
 
-## 常见问题
+本地预览需要 Node.js 22、可用的 mihomo 内核及测试配置。自动化测试覆盖配置生成、订阅与节点生命周期、模式切换及失败回滚、登录限速与同源校验、静态资源边界、真实本地 SSE 上游与客户端的流量汇聚；界面通过真实浏览器在桌面与 390 / 320 像素宽度下验收。
 
-### TUN 模式无法启动
+## 说明
 
-确保容器有正确的权限：
-```bash
-docker run --cap-add=NET_ADMIN --cap-add=SYS_ADMIN ...
-```
-
-### 无法拉取 Docker 镜像
-
-在飞牛OS中先配置好代理，或在 docker-compose.yml 中配置代理环境变量。
-
-### 订阅更新失败
-
-检查订阅链接是否可访问，确认网络连通性。
-
-### 如何查看日志
-
-```bash
-docker logs fnos-easynet
-# 或进入容器查看
-docker exec -it fnos-easynet cat /var/log/supervisor/mihomo.log
-```
+EasyNet 是独立管理界面，不内置 metacubexd。mihomo 为其运行的核心，遵循各自的许可证；详见 [mihomo](https://github.com/MetaCubeX/mihomo)。
 
 ## License
 
 MIT
-
-## 致谢
-
-- [mihomo](https://github.com/MetaCubeX/mihomo) - 高性能代理内核
-- [metacubexd](https://github.com/MetaCubeX/metacubexd) - 优雅的控制面板
-- [飞牛OS](https://www.fnnas.com/) - 优秀的国产NAS系统

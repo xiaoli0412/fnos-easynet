@@ -1,7 +1,9 @@
-# Dependencies
+# Dependencies and local tooling
 node_modules/
+.tools/
 
 # Data (runtime generated)
+config/
 data/
 logs/
 

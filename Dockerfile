@@ -1,95 +1,66 @@
 # syntax=docker/dockerfile:1
-# ─────────────────────────────────────────────────────────
-# fnos-easynet - VPN & Proxy for fnOS (飞牛OS)
-# Multi-stage build: mihomo core + Node.js management server
-# ─────────────────────────────────────────────────────────
+# EasyNet runs mihomo and the Node.js dashboard side by side in one container.
 
-# ── Stage 1: Download metacubexd dashboard ──────────────
-FROM alpine:3.19 AS ui-builder
+FROM debian:bookworm-slim AS core-stage
+ARG MIHOMO_VERSION=v1.19.35
+ARG TARGETARCH=amd64
+ARG TARGETVARIANT=
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl gzip \
+    && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    case "${TARGETARCH}${TARGETVARIANT}" in \
+      amd64|amd64v*) MIHOMO_ARCH=amd64 ;; \
+      arm64|arm64v*) MIHOMO_ARCH=arm64 ;; \
+      armv7) MIHOMO_ARCH=armv7 ;; \
+      arm) MIHOMO_ARCH=armv7 ;; \
+      *) echo "Unsupported Docker architecture: ${TARGETARCH}${TARGETVARIANT}" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL --retry 3 --retry-delay 2 \
+      "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/mihomo-linux-${MIHOMO_ARCH}-${MIHOMO_VERSION}.gz" \
+      | gzip -dc > /usr/local/bin/mihomo; \
+    chmod 0755 /usr/local/bin/mihomo; \
+    /usr/local/bin/mihomo -v
 
-RUN apk add --no-cache curl unzip
+FROM node:22-bookworm-slim
 
-# Download metacubexd (MetaCubeX Dashboard)
-WORKDIR /build
-RUN curl -fsSL https://github.com/MetaCubeX/metacubexd/archive/refs/heads/gh-pages.zip \
-    -o metacubexd.zip && \
-    unzip -q metacubexd.zip -d metacubexd_tmp && \
-    mkdir -p /usr/share/metacubexd && \
-    cp -r metacubexd_tmp/metacubexd-gh-pages/* /usr/share/metacubexd/
+LABEL org.opencontainers.image.title="EasyNet" \
+      org.opencontainers.image.description="OpenCode-inspired mihomo control console for fnOS" \
+      org.opencontainers.image.version="2.0.0"
 
-# ── Stage 2: Final image ────────────────────────────────
-FROM node:20-alpine
+# iproute2 / iptables / nftables are used by mihomo only when TUN is enabled.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates iproute2 iptables nftables tini \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /app /config
 
-LABEL maintainer="fnos-easynet"
-LABEL description="VPN & Proxy solution for fnOS (飞牛OS) - Docker-based with TUN and Proxy modes"
-LABEL version="1.0.0"
+COPY --from=core-stage /usr/local/bin/mihomo /usr/local/bin/mihomo
 
-# Install mihomo and required system tools
-RUN apk add --no-cache \
-    curl \
-    iptables \
-    ip6tables \
-    iproute2 \
-    ca-certificates \
-    supervisor \
-    && \
-    # Install mihomo binary
-    ARCH=$(uname -m) && \
-    case "$ARCH" in
-      x86_64) MIHOMO_ARCH="amd64" ;;
-      aarch64) MIHOMO_ARCH="arm64" ;;
-      armv7l) MIHOMO_ARCH="armv7" ;;
-      *) MIHOMO_ARCH="amd64" ;; \
-    esac && \
-    MIHOMO_VERSION="v1.18.10" && \
-    curl -fsSL "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/mihomo-linux-${MIHOMO_ARCH}-${MIHOMO_VERSION}.gz" \
-    -o /tmp/mihomo.gz && \
-    gunzip /tmp/mihomo.gz && \
-    chmod +x /tmp/mihomo && \
-    mv /tmp/mihomo /usr/local/bin/mihomo && \
-    # Verify installation
-    mihomo -v && \
-    # Cleanup
-    rm -rf /tmp/* /var/cache/apk/*
-
-# Copy metacubexd dashboard from builder
-COPY --from=ui-builder /usr/share/metacubexd /usr/share/metacubexd
-
-# Create directories
-RUN mkdir -p /etc/mihomo /data /var/log/supervisor /app
-
-# Copy application files
 WORKDIR /app
-COPY server.js ./
-COPY web/ ./web/
-COPY scripts/start.sh /entrypoint.sh
-COPY config/supervisord.conf /etc/supervisord.conf
+COPY package.json ./
+COPY src ./src
+COPY web ./web
+COPY scripts/bootstrap-config.mjs scripts/wait-for-core.mjs ./scripts/
+COPY scripts/docker-entrypoint.sh /usr/local/bin/easynet-entrypoint
+RUN chmod 0755 /usr/local/bin/easynet-entrypoint /usr/local/bin/mihomo
 
-# Make scripts executable
-RUN chmod +x /entrypoint.sh
+# No dependencies to install: the server uses Node.js built-ins only.
+# Credentials have no defaults and are intentionally not baked into the image.
+ENV NODE_ENV=production \
+    EASYNET_HOST=0.0.0.0 \
+    EASYNET_PORT=8080 \
+    EASYNET_CONFIG_PATH=/config/config.yaml \
+    EASYNET_STATE_PATH=/config/easynet-state.json \
+    MIHOMO_API_URL=http://127.0.0.1:9097 \
+    MIHOMO_CONTROLLER_PORT=9097 \
+    MIHOMO_MIXED_PORT=7890 \
+    MIHOMO_DNS_PORT=1053 \
+    TZ=Asia/Shanghai
 
-# Create non-root user (supervisord/mihomo need root for TUN, but server can drop privileges)
-RUN addgroup -S app && adduser -S app -G app -h /app
+VOLUME ["/config"]
+EXPOSE 8080 7890
 
-# Create default config if not exists
-RUN echo "# Default config - will be overridden by mounted config" > /etc/mihomo/.default
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.EASYNET_PORT || '8080'}/api/health`).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
 
-# Expose ports
-# 9090  - Management Web UI
-# 7890  - HTTP/SOCKS5 mixed proxy
-# 7891  - SOCKS5 proxy
-# 9097  - mihomo RESTful API
-EXPOSE 9090 7890 7891 9097
-
-# Health check - check both mihomo and management server
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD curl -f http://127.0.0.1:9097/version && curl -f http://127.0.0.1:9090/api/version || exit 1
-
-# Environment variables
-ENV SERVER_PORT=9090 \
-    MIHOMO_API=http://127.0.0.1:9097 \
-    CONFIG_DIR=/etc/mihomo \
-    DATA_DIR=/data
-
-# Entrypoint
-ENTRYPOINT ["/entrypoint.sh"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/easynet-entrypoint"]

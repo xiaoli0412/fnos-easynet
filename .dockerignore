@@ -1,16 +1,18 @@
-# Docker build context exclusions
+# Keep the build context to the runtime, fonts, and container bootstrap only.
 .git/
 .gitignore
 .env
-.env.example
-.env.local
-README.md
-LICENSE
+.env*
 *.md
 .vscode/
 .idea/
+.tools/
+config/
 data/
 logs/
 node_modules/
+tests/
+docs/
 docker-compose.yml
 .DS_Store
+*.log

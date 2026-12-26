@@ -1,244 +1,77 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>fnos-easynet | 飞牛OS 网络代理管理</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>">
-  <link rel="stylesheet" href="/css/style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0c0c0c">
+  <meta name="description" content="EasyNet — a self-hosted mihomo console for fnOS.">
+  <title>easynet — mihomo console</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/fonts/noto-sans-sc/noto-sans-sc.css">
+  <link rel="stylesheet" href="/fonts/fonts.css">
+  <link rel="stylesheet" href="/assets/console.css">
+  <script type="module" src="/assets/app.js"></script>
 </head>
 <body>
-  <!-- Loading Screen -->
-  <div id="loading-screen">
-    <div class="loading-spinner"></div>
+  <svg class="svg-sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-overview" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></symbol>
+    <symbol id="i-nodes" viewBox="0 0 24 24"><circle cx="5.5" cy="6" r="2.2"/><circle cx="18.5" cy="18" r="2.2"/><path d="M7.7 6h4.8a3 3 0 0 1 3 3v6.8M13 16l2.7 2.7L18.4 16"/></symbol>
+    <symbol id="i-subs" viewBox="0 0 24 24"><path d="M12 3.5v12M7.5 11l4.5 4.5 4.5-4.5"/><path d="M4 16.5v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.3"/><circle cx="9" cy="17" r="2.3"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11.5 12 16l4.5-4.5M5 20h14"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5M7.5 9 12 4.5 16.5 9M5 20h14"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.3 3.8 5.2 3.8 8.5s-1.3 6.2-3.8 8.5c-2.5-2.3-3.8-5.2-3.8-8.5S9.5 5.8 12 3.5Z"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l2.3-6 4.6 12 2.4-6H21"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.2 3 5.5 13h5.3l-.9 8 8-10.5h-5.4l.7-7.5Z"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.8 6v5.4c0 4.4 2.9 8.1 7.2 9.6 4.3-1.5 7.2-5.2 7.2-9.6V6L12 3Z"/><path d="m8.5 11.8 2.3 2.3 4.7-4.7"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M18.5 5.5l-1.4 1.4M6.9 17.1l-1.4 1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15.2a8.5 8.5 0 0 1-11.2-11 8.5 8.5 0 1 0 11.2 11Z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 8V3.5L17 6a8 8 0 1 0 2.3 9.5M4.5 16v4.5L7 18"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4l.8-12M10 11v5.5M14 11v5.5"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H5.5A1.5 1.5 0 0 0 4 5.5v13A1.5 1.5 0 0 0 5.5 20H10M9 12h11M16 8l4 4-4 4"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.7"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M9.8 6c.7-.2 1.5-.3 2.2-.3 6 0 9.5 6.3 9.5 6.3a17 17 0 0 1-2.6 3.3M6.3 7.3A17 17 0 0 0 2.5 12s3.5 6.3 9.5 6.3c1.3 0 2.5-.2 3.6-.6M10.2 10.2a2.6 2.6 0 0 0 3.6 3.6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M14 6.5 19.5 12 14 17.5"/></symbol>
+    <symbol id="i-up-right" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 6.5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.3M12 16.4v.2"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.5v2.5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5.5 6.5 6.5L9 18.5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.2"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.1M8 16.5h.1M12 7.5h4M12 16.5h4"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14.2 14.2 10M8.4 16.7 6.2 19a3.2 3.2 0 0 1-4.5-4.5l3.1-3.1a3.2 3.2 0 0 1 4.5 0M15.6 7.3 17.8 5a3.2 3.2 0 0 1 4.5 4.5l-3.1 3.1a3.2 3.2 0 0 1-4.5 0" transform="translate(0 0) scale(.92)"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/><circle cx="9" cy="7" r="2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="8" cy="17" r="2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5c.5 5.3 3.2 8 8.5 8.5-5.3.5-8 3.2-8.5 8.5-.5-5.3-3.2-8-8.5-8.5 5.3-.5 8-3.2 8.5-8.5Z"/></symbol>
+    <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9.5 2.8V6M14.5 2.8V6M9.5 18v3.2M14.5 18v3.2M2.8 9.5H6M2.8 14.5H6M18 9.5h3.2M18 14.5h3.2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1" fill="currentColor" stroke="none"/></symbol>
+  </svg>
+
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <div id="app" class="app-root">
+    <div class="boot-screen" role="status" aria-label="正在载入 EasyNet">
+      <div class="boot-mark"><span class="brand-orbit"></span></div>
+      <span class="boot-word">easynet</span>
+    </div>
   </div>
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
 
-  <!-- Toast Container -->
-  <div id="toast-container"></div>
-
-  <div class="app-layout">
-    <!-- Sidebar -->
-    <aside class="sidebar">
-      <div class="sidebar-header">
-        <div class="sidebar-logo">
-          <div class="logo-icon">E</div>
-          <div>
-            <div class="logo-text">EasyNet</div>
-            <div class="logo-sub">fnOS 网络代理</div>
-          </div>
-        </div>
+  <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <div class="dialog-symbol"><svg class="icon"><use href="#i-trash"></use></svg></div>
+      <h2 id="confirm-title">移除订阅？</h2>
+      <p id="confirm-copy">将从本地配置删除此订阅并下线对应节点，其他订阅不受影响。</p>
+      <div class="dialog-actions">
+        <button class="btn btn-quiet" value="cancel" autofocus>取消</button>
+        <button class="btn btn-danger" value="confirm" id="confirm-dialog-action">移除订阅</button>
       </div>
+    </form>
+  </dialog>
 
-      <nav class="sidebar-nav">
-        <div class="nav-item active" data-page="dashboard">
-          <span class="nav-icon">📊</span>
-          <span class="nav-text">仪表盘</span>
-        </div>
-        <div class="nav-item" data-page="proxies">
-          <span class="nav-icon">🌐</span>
-          <span class="nav-text">代理节点</span>
-        </div>
-        <div class="nav-item" data-page="subscriptions">
-          <span class="nav-icon">📋</span>
-          <span class="nav-text">订阅管理</span>
-        </div>
-        <div class="nav-item" data-page="settings">
-          <span class="nav-icon">⚙️</span>
-          <span class="nav-text">系统设置</span>
-        </div>
-      </nav>
-
-      <div class="sidebar-footer">
-        fnos-easynet v1.0.0<br>
-        Powered by mihomo
-      </div>
-    </aside>
-
-    <!-- Main Content -->
-    <main class="main-content">
-
-      <!-- ═══ Dashboard Page ═══ -->
-      <div id="page-dashboard" class="page active">
-        <div class="page-header">
-          <h1 class="page-title">仪表盘</h1>
-          <p class="page-subtitle">实时监控网络代理状态与流量</p>
-        </div>
-
-        <!-- fnOS Banner -->
-        <div class="fnos-banner">
-          <span class="banner-icon">🐂</span>
-          <div class="banner-text">
-            <strong>fnos-easynet</strong> — 为飞牛OS量身打造的网络代理方案。
-            支持 TUN 透明代理与 HTTP/SOCKS5 代理模式，一键切换，全局加速。
-          </div>
-        </div>
-
-        <!-- Status Cards -->
-        <div class="stats-grid">
-          <div class="stat-card">
-            <div class="stat-label">运行模式</div>
-            <div id="current-mode" class="mode-badge mode-proxy">代理模式</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">下载速度</div>
-            <div id="download-speed" class="stat-value speed">0 B/s</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">上传速度</div>
-            <div id="upload-speed" class="stat-value upload">0 B/s</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">活跃连接</div>
-            <div id="active-connections" class="stat-value">0</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">运行时间</div>
-            <div id="uptime" class="stat-value">0分 0秒</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">内核版本</div>
-            <div id="mihomo-version" class="stat-value" style="font-size:14px">-</div>
-          </div>
-        </div>
-
-        <!-- Mode Switcher -->
-        <div class="card">
-          <div class="card-header">
-            <span class="card-title">代理模式切换</span>
-          </div>
-          <div class="mode-switcher">
-            <div id="btn-proxy" class="mode-btn active" onclick="ModeModule.switchMode('proxy')">
-              <div class="mode-icon">🔀</div>
-              <div class="mode-name">代理模式</div>
-              <div class="mode-desc">HTTP/SOCKS5 代理，应用层代理，兼容性最佳</div>
-            </div>
-            <div id="btn-tun" class="mode-btn" onclick="ModeModule.switchMode('tun')">
-              <div class="mode-icon">🛡️</div>
-              <div class="mode-name">TUN 模式</div>
-              <div class="mode-desc">虚拟网卡透明代理，全局接管所有网络流量</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Traffic Chart -->
-        <div class="card">
-          <div class="card-header">
-            <span class="card-title">实时流量</span>
-          </div>
-          <div class="chart-container">
-            <canvas id="traffic-chart"></canvas>
-          </div>
-        </div>
-
-        <!-- Active Connections -->
-        <div class="card">
-          <div class="card-header">
-            <span class="card-title">活跃连接</span>
-            <button class="btn btn-sm btn-outline" onclick="StatusModule.refresh()">刷新</button>
-          </div>
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>目标</th>
-                <th>协议</th>
-                <th>链路</th>
-                <th>流量</th>
-                <th>规则</th>
-              </tr>
-            </thead>
-            <tbody id="connections-body">
-              <tr><td colspan="5" class="empty-state">加载中...</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- ═══ Proxies Page ═══ -->
-      <div id="page-proxies" class="page">
-        <div class="page-header">
-          <h1 class="page-title">代理节点</h1>
-          <p class="page-subtitle">管理和切换代理节点，测试延迟</p>
-        </div>
-        <div id="proxies-list">
-          <div class="empty-state">加载中...</div>
-        </div>
-      </div>
-
-      <!-- ═══ Subscriptions Page ═══ -->
-      <div id="page-subscriptions" class="page">
-        <div class="page-header">
-          <h1 class="page-title">订阅管理</h1>
-          <p class="page-subtitle">管理代理订阅链接，自动更新节点</p>
-        </div>
-
-        <form id="add-sub-form" class="add-sub-form">
-          <input type="text" id="sub-name" placeholder="订阅名称（可选）" style="max-width:200px">
-          <input type="url" id="sub-url" placeholder="订阅链接 URL" required style="flex:1">
-          <button type="submit" class="btn btn-primary">添加订阅</button>
-        </form>
-
-        <div id="subscriptions-list">
-          <div class="empty-state">加载中...</div>
-        </div>
-      </div>
-
-      <!-- ═══ Settings Page ═══ -->
-      <div id="page-settings" class="page">
-        <div class="page-header">
-          <h1 class="page-title">系统设置</h1>
-          <p class="page-subtitle">fnos-easynet 系统配置与说明</p>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <span class="card-title">关于</span>
-          </div>
-          <div style="color:var(--text-secondary);font-size:13px;line-height:1.8">
-            <p><strong>fnos-easynet</strong> 是专为飞牛OS (fnOS) 设计的 Docker 化网络代理解决方案。</p>
-            <p style="margin-top:8px">核心基于 <a href="https://github.com/MetaCubeX/mihomo" style="color:var(--accent)" target="_blank">mihomo</a> (Clash Meta)，提供高性能的多协议代理支持。</p>
-            <p style="margin-top:12px"><strong>代理模式：</strong>通过 HTTP (7890) / SOCKS5 (7891) 端口提供应用层代理，需在应用中手动配置代理地址。适合单个应用的代理需求。</p>
-            <p style="margin-top:8px"><strong>TUN 模式：</strong>创建虚拟网卡接管系统全部网络流量，实现透明代理。无需逐个应用配置，全局生效。需要 NET_ADMIN 权限。</p>
-            <p style="margin-top:12px"><strong>飞牛OS适配：</strong>本方案针对飞牛OS (基于 Debian) 优化，支持通过 Docker Compose 一键部署，完美兼容飞牛OS的Docker管理界面。</p>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <span class="card-title">端口说明</span>
-          </div>
-          <table class="data-table">
-            <thead>
-              <tr><th>端口</th><th>协议</th><th>说明</th></tr>
-            </thead>
-            <tbody>
-              <tr><td>9090</td><td>HTTP</td><td>管理面板 (本界面)</td></tr>
-              <tr><td>7890</td><td>HTTP/SOCKS5</td><td>混合代理端口 (代理模式)</td></tr>
-              <tr><td>7891</td><td>SOCKS5</td><td>SOCKS5 代理端口</td></tr>
-              <tr><td>9097</td><td>HTTP</td><td>mihomo RESTful API</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <span class="card-title">飞牛OS 部署指南</span>
-          </div>
-          <div style="color:var(--text-secondary);font-size:13px;line-height:1.8">
-            <p><strong>1. 准备配置文件</strong></p>
-            <p>在飞牛OS文件管理中创建目录 <code style="background:var(--bg-input);padding:2px 6px;border-radius:4px">/vol1/docker/fnos-easynet</code>，将 docker-compose.yml 和 config.yaml 放入该目录。</p>
-            <p style="margin-top:8px"><strong>2. 编辑订阅配置</strong></p>
-            <p>编辑 <code style="background:var(--bg-input);padding:2px 6px;border-radius:4px">config/config.yaml</code>，将 <code style="background:var(--bg-input);padding:2px 6px;border-radius:4px">proxy-providers</code> 中的 URL 替换为你的订阅链接。</p>
-            <p style="margin-top:8px"><strong>3. 启动容器</strong></p>
-            <p>通过 SSH 进入目录执行 <code style="background:var(--bg-input);padding:2px 6px;border-radius:4px">docker compose up -d</code>，或在飞牛OS Docker管理界面导入 Compose 配置。</p>
-            <p style="margin-top:8px"><strong>4. 访问面板</strong></p>
-            <p>浏览器打开 <code style="background:var(--bg-input);padding:2px 6px;border-radius:4px">http://飞牛IP:9090</code> 即可进入管理面板。</p>
-          </div>
-        </div>
-      </div>
-
-    </main>
-  </div>
-
-  <script src="/js/app.js"></script>
+  <noscript>
+    <div class="noscript-card">EasyNet 控制台需要启用 JavaScript 才能读取实时网络状态。</div>
+  </noscript>
 </body>
 </html>
