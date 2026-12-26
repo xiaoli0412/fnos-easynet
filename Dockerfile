@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # EasyNet runs mihomo and the Node.js dashboard side by side in one container.
 
 FROM debian:bookworm-slim AS core-stage
