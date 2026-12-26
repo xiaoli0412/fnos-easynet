@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { formatDelay, delayClass, formatDuration, formatBytes } from '../web/assets/format.js';
+import { formatDelay, delayClass, formatDuration, formatBytes, normalizeTraffic } from '../web/assets/format.js';
 import { COUNTRIES, inferNodeGeo } from '../src/node-geo.js';
 import { flagMarkup, renderMap } from '../web/assets/geo.js';
 
@@ -27,6 +27,19 @@ test('byte rates and durations format with stable units', () => {
   assert.equal(formatDuration(90061), '1 天 1 小时');
   assert.equal(formatDuration(3660), '1 小时 1 分');
   assert.equal(formatDuration(61), '1 分 1 秒');
+});
+
+test('subscription traffic normalizes ISO, epoch-second and epoch-millisecond expiry metadata', () => {
+  const iso = normalizeTraffic({ upload: 10, download: 20, total: 100, expireAt: '2027-01-05T07:05:36Z' });
+  const seconds = normalizeTraffic({ Upload: 10, Download: 20, Total: 100, Expire: 1799132736 });
+  const millis = normalizeTraffic({ up: 10, down: 20, total: 100, expire: 1799132736000 });
+  assert.equal(iso.used, 30);
+  assert.equal(iso.expireAt.toISOString(), '2027-01-05T07:05:36.000Z');
+  assert.equal(seconds.expireAt.toISOString(), iso.expireAt.toISOString());
+  assert.equal(millis.expireAt.toISOString(), iso.expireAt.toISOString());
+  assert.equal(normalizeTraffic({ total: 100, expireAt: null }).expireAt, null);
+  assert.equal(normalizeTraffic({ expireAt: 'not-a-date' }), null);
+  assert.equal(normalizeTraffic(null), null);
 });
 
 test('node geography recognizes regions and Chinese places without guessing IPLC', () => {

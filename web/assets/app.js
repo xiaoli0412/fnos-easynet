@@ -2,7 +2,7 @@ import { api, ApiError, setUnauthorizedHandler } from './api.js';
 import { TrafficChart } from './charts.js';
 import {
   escapeHtml, formatCount, formatRateParts, formatBytes, formatDelay, delayClass,
-  formatDateTime, formatDateTimeShort, timeAgo, formatClock, formatDuration, nodeTypeLabel, policyLabel, routeLabel,
+  formatDateTime, formatDateTimeShort, timeAgo, formatClock, formatDuration, nodeTypeLabel, policyLabel, routeLabel, normalizeTraffic,
 } from './format.js';
 import { flagMarkup, nodeGeo, inferNodeGeo, renderMap } from './geo.js';
 
@@ -225,16 +225,6 @@ function activePolicyName() {
 }
 function selectedNode() {
   return (state.nodesData?.nodes || []).find((n) => n.selected || n.name === state.summary?.selected) || null;
-}
-function normalizeTraffic(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const upload = Number(raw.upload ?? raw.Upload ?? raw.up ?? 0) || 0;
-  const download = Number(raw.download ?? raw.Download ?? raw.down ?? 0) || 0;
-  const total = Number(raw.total ?? raw.Total ?? 0) || 0;
-  let expire = Number(raw.expireAt ?? raw.Expire ?? raw.expire ?? 0) || 0;
-  if (expire > 0 && expire < 1e12) expire *= 1000;
-  if (!upload && !download && !total && !expire) return null;
-  return { upload, download, total, used: upload + download, expireAt: expire > 0 ? new Date(expire) : null };
 }
 function subscriptionTraffic(sub) {
   return normalizeTraffic(sub?.traffic || sub?.subscriptionInfo || sub?.subscription?.info || sub?.metadata?.subscriptionInfo);

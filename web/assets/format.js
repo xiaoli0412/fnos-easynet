@@ -126,3 +126,28 @@ export function routeLabel(name) {
 export function isDirect(name) {
   return name === 'DIRECT' || name === 'COMPATIBLE' || name === 'PASS';
 }
+
+/**
+ * Subscription metadata arrives from different controller versions: counters may
+ * be camelCase, and expiry may be epoch seconds, epoch milliseconds, or an ISO
+ * timestamp. Normalize only for rendering; never feed these values into policy.
+ */
+export function normalizeTraffic(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const upload = Math.max(0, Number(raw.upload ?? raw.Upload ?? raw.up ?? 0) || 0);
+  const download = Math.max(0, Number(raw.download ?? raw.Download ?? raw.down ?? 0) || 0);
+  const total = Math.max(0, Number(raw.total ?? raw.Total ?? 0) || 0);
+  const rawExpire = raw.expireAt ?? raw.Expire ?? raw.expire;
+  let expireAt = null;
+  if (typeof rawExpire === 'number' && Number.isFinite(rawExpire) && rawExpire > 0) {
+    expireAt = new Date(rawExpire < 1e12 ? rawExpire * 1000 : rawExpire);
+  } else if (typeof rawExpire === 'string' && rawExpire.trim()) {
+    const value = rawExpire.trim();
+    const date = /^\d+(?:\.\d+)?$/.test(value)
+      ? new Date(Number(value) < 1e12 ? Number(value) * 1000 : Number(value))
+      : new Date(value);
+    if (!Number.isNaN(date.getTime())) expireAt = date;
+  }
+  if (!upload && !download && !total && !expireAt) return null;
+  return { upload, download, total, used: upload + download, expireAt };
+}
