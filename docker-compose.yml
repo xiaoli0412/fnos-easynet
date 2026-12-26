@@ -7,11 +7,11 @@ services:
     image: fnos-easynet:local
     container_name: fnos-easynet
     restart: unless-stopped
+    # TUN auto-route must operate in fnOS's network namespace, not a private
+    # bridge namespace. In host mode 8080 and 7890 listen directly on fnOS.
+    network_mode: host
     env_file:
       - .env
-    ports:
-      - "8080:8080"   # EasyNet Web 控制台
-      - "7890:7890"   # mihomo HTTP / SOCKS5 混合代理入口
     volumes:
       - ./config:/config
     # TUN 模式需要虚拟网卡设备与网络管理能力；Proxy 模式不依赖它们。
@@ -20,8 +20,6 @@ services:
     cap_add:
       - NET_ADMIN
       - NET_RAW
-    sysctls:
-      - net.ipv4.ip_forward=1
     logging:
       driver: json-file
       options:

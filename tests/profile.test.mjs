@@ -62,6 +62,7 @@ test('TUN config and subscriptions are rendered from persisted state with escapi
   const state = { version: 1, mode: 'tun', subscriptions: [sub] };
   const text = renderConfig(state, options);
   assert.match(text, /\ntun:\n  enable: true\n/);
+  assert.match(text, /  route-exclude-address:\n    - 192\.168\.0\.0\/16\n    - 10\.0\.0\.0\/8\n    - 172\.16\.0\.0\/12\n    - 100\.64\.0\.0\/10\n  mtu: 1500\n/);
   assert.match(text, /\nproxy-providers:\n  easynet-a1b2c3d4e5f6:\n    type: http\n/);
   assert.ok(text.includes(`url: ${JSON.stringify(sub.url)}\n`));
   assert.match(text, /path: "\.\/providers\/easynet-a1b2c3d4e5f6\.yaml"/);
