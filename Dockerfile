@@ -1,10 +1,12 @@
 # EasyNet runs mihomo and the Node.js dashboard side by side in one container.
 
 FROM debian:bookworm-slim AS core-stage
+ARG APT_MIRROR=http://deb.debian.org/debian
 ARG MIHOMO_VERSION=v1.19.35
 ARG TARGETARCH=amd64
 ARG TARGETVARIANT=
-RUN apt-get update \
+RUN sed -i "s|http://deb.debian.org/debian|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl gzip \
     && rm -rf /var/lib/apt/lists/*
 RUN set -eu; \
@@ -22,13 +24,15 @@ RUN set -eu; \
     /usr/local/bin/mihomo -v
 
 FROM node:22-bookworm-slim
+ARG APT_MIRROR=http://deb.debian.org/debian
 
 LABEL org.opencontainers.image.title="EasyNet" \
       org.opencontainers.image.description="OpenCode-inspired mihomo control console for fnOS" \
       org.opencontainers.image.version="2.0.0"
 
 # iproute2 / iptables / nftables are used by mihomo only when TUN is enabled.
-RUN apt-get update \
+RUN sed -i "s|http://deb.debian.org/debian|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates iproute2 iptables nftables tini \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /app /config

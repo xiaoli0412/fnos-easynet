@@ -3,7 +3,11 @@
 
 services:
   easynet:
-    build: .
+    build:
+      context: .
+      args:
+        # Optional: set APT_MIRROR in .env when Debian's default mirror is slow.
+        APT_MIRROR: ${APT_MIRROR:-http://deb.debian.org/debian}
     image: fnos-easynet:local
     container_name: fnos-easynet
     restart: unless-stopped

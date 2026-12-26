@@ -44,6 +44,7 @@ docker compose logs -f easynet
 - **规则代理（Proxy）**：按规则通过 `7890` 混合端口提供服务；应用需主动将代理指向 `http://<fnOS 地址>:7890` 或 `socks5://<fnOS 地址>:7890`。
 - **虚拟网卡（TUN）**：由 mihomo 在 fnOS 网络命名空间中创建虚拟网卡接管本机流量。Compose 使用 `network_mode: host`，传入 `/dev/net/tun` 并授予 `NET_ADMIN`、`NET_RAW`；切换失败时恢复原模式。局域网、RFC1918 私网、Tailscale 与 Docker 网段保留直连，方便维持管理入口。
 - **主机要求**：fnOS 需要已加载 TUN 设备并开启 IPv4 转发；本机内核默认 `net.ipv4.ip_forward = 1`。`8080` 与 `7890` 在宿主网络直接监听，无需额外端口映射。
+- **构建网络**：默认使用 Debian 官方 APT 源。若构建时软件包下载缓慢，可在 `.env` 设置 `APT_MIRROR=http://mirrors.aliyun.com/debian`（或你信任的 Debian 镜像）后重新 `docker compose build`。基础镜像拉取仍由 Docker 守护进程配置决定。
 
 ## 配置
 
