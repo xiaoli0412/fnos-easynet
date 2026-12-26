@@ -319,10 +319,10 @@ function nodeRow(node) {
   const busy = state.nodeBusy.has(node.name);
   const acting = state.nodeAction === node.name;
   const selected = Boolean(node.selected || node.name === state.summary?.selected);
-  const stateText = error ? '超时' : delay || '未测速';
+  const stateText = error ? (error.includes('测速超时') ? '测速超时' : '测速失败') : delay || '未测速';
   return `<article class="node-row${selected ? ' is-selected' : ''}${error ? ' has-error' : ''}" data-node="${escapeHtml(node.name)}">
     <div class="node-identity">${flagMarkup(geo?.code || 'UN', { size: 'md', label: geo?.name || '地区未知' })}<div class="node-copy"><div class="node-name-line"><h3>${escapeHtml(node.name)}</h3>${selected ? `<span class="active-tag">${icon('check')}当前出口</span>` : ''}</div><div class="node-meta"><span class="protocol-badge">${escapeHtml(nodeTypeLabel(node.type))}</span><span>${escapeHtml(geo?.place || geo?.name || '地区未知')}</span><span class="meta-sep"></span><span>${escapeHtml(provider?.name || '本地节点')}</span></div></div></div>
-    <div class="node-signal"><span class="signal-label">延迟</span><strong class="signal-value ${busy ? '' : delayClass(node.delay)}${error ? ' is-timeout' : ''}">${busy ? spinner() : escapeHtml(stateText)}</strong></div>
+    <div class="node-signal"><span class="signal-label">延迟</span><strong class="signal-value ${busy ? '' : delayClass(node.delay)}${error ? ' is-timeout' : ''}"${error ? ` title="${escapeHtml(error)}"` : ''}>${busy ? spinner() : escapeHtml(stateText)}</strong></div>
     <div class="node-actions"><button class="btn btn-ghost btn-small" type="button" data-action="delay-node" data-name="${escapeHtml(node.name)}" aria-label="测试 ${escapeHtml(node.name)} 的延迟" ${busy || state.delayAll ? 'disabled' : ''}>${busy ? spinner() : icon('bolt')}<span>测速</span></button><button class="btn ${selected ? 'btn-selected' : 'btn-soft'} btn-small" type="button" data-action="select-node" data-name="${escapeHtml(node.name)}" ${selected || acting ? 'disabled' : ''}>${acting ? spinner('切换中…') : selected ? `${icon('check')}<span>使用中</span>` : '<span>设为当前</span>'}</button></div>
   </article>`;
 }

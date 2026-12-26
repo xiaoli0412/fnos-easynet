@@ -385,7 +385,9 @@ export class AppService {
 
   #delayErrorMessage(error) {
     if (error instanceof CoreError) {
-      if (error.status === 504 || error.status === 408) return '测速超时';
+      // The provider health-check uses 504 on timeout and 503 when no member
+      // produced a delay; both mean the probe did not reach the test URL.
+      if (error.status === 504 || error.status === 503 || error.status === 408) return '测速超时';
       if (error.status === 404) return '节点不存在或核心未就绪';
       if (error.status === 400) return '测速参数被核心拒绝';
       if (error.status === 401 || error.status === 403) return '核心认证失败';
@@ -409,7 +411,7 @@ export class AppService {
       while (cursor < candidates.length) {
         const node = candidates[cursor++];
         try {
-          const result = await this.client.delay(node.name, TEST_URL, 6000);
+          const result = await this.client.delay(node.name, TEST_URL, 6000, node.providerId);
           const delay = Number(result?.delay);
           if (Number.isFinite(delay) && delay > 0) {
             results.push({ name: node.name, ok: true, delay: Math.round(delay) });

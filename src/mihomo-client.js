@@ -68,10 +68,15 @@ export class MihomoClient {
     return this.request(`/proxies/${encodeURIComponent(group)}`, { method: 'PUT', body: { name }, timeoutMs });
   }
 
-  async delay(name, url, timeoutMs = 8000) {
+  async delay(name, url, timeoutMs = 8000, providerId = null) {
     const boundedTimeout = Math.max(1000, Math.min(30000, Number(timeoutMs) || 8000));
     const query = new URLSearchParams({ url, timeout: String(boundedTimeout) });
-    const result = await this.request(`/proxies/${encodeURIComponent(name)}/delay?${query}`, {
+    // mihomo 1.19.28+ keeps subscription nodes out of /proxies. A provider-owned
+    // node has to be probed through its provider; /proxies/{name}/delay is 404.
+    const endpoint = providerId
+      ? `/providers/proxies/${encodeURIComponent(providerId)}/${encodeURIComponent(name)}/healthcheck?${query}`
+      : `/proxies/${encodeURIComponent(name)}/delay?${query}`;
+    const result = await this.request(endpoint, {
       timeoutMs: boundedTimeout + 2000,
     });
     if (!result || !Number.isFinite(Number(result.delay))) {

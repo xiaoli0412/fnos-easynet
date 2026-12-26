@@ -111,9 +111,9 @@ export class FakeMihomoClient {
     return null;
   }
 
-  async delay(name, url, timeoutMs) {
+  async delay(name, url, timeoutMs, providerId) {
     this.#online();
-    this.lastDelay = { name, url, timeoutMs };
+    this.lastDelay = { name, url, timeoutMs, providerId };
     const result = this.delayResults.get(name);
     if (result instanceof Error) throw result;
     if (result === undefined) throw new CoreError('proxy missing', { status: 404, code: 'CORE_HTTP_ERROR' });

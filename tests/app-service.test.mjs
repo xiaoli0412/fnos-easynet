@@ -179,6 +179,8 @@ test('node selection validates group membership and delay tests preserve UI orde
   await assert.rejects(service.selectNode(''), (error) => error.code === 'INVALID_NODE' && error.status === 400);
 
   assert.deepEqual(await service.testDelay(HKG), { name: HKG, ok: true, delay: 54 });
+  // Subscription nodes are provider-owned in current mihomo and need provider-scoped probes.
+  assert.equal(fake.lastDelay.providerId, INITIAL_SUB_ID);
   assert.deepEqual(await service.testDelay(NRT), { name: NRT, ok: false, delay: null, error: '测速失败' });
   assert.deepEqual(await service.testDelay(null, { all: true }), {
     results: [
@@ -381,6 +383,8 @@ test('testDelay reports per-node errors without failing the whole batch and pres
       { name: NRT, ok: false, delay: null, error: '测速超时' },
     ],
   });
+  fake.delayResults.set(NRT, new CoreError('all health checks failed', { status: 503, code: 'CORE_HTTP_ERROR' }));
+  assert.deepEqual(await service.testDelay(NRT), { name: NRT, ok: false, delay: null, error: '测速超时' });
 });
 
 test('testDelay surfaces core auth/offline failures instead of masking them as node failures', async (t) => {
