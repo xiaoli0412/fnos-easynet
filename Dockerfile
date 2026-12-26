@@ -29,8 +29,8 @@ FROM node:22-bookworm-slim
 ARG APT_MIRROR=http://deb.debian.org/debian
 
 LABEL org.opencontainers.image.title="EasyNet" \
-      org.opencontainers.image.description="OpenCode-inspired mihomo control console for fnOS" \
-      org.opencontainers.image.version="2.0.0"
+      org.opencontainers.image.description="EasyNet — a lightweight mihomo operations console for fnOS with live traffic, policy control, and exit diagnostics." \
+      org.opencontainers.image.version="2.1.0"
 
 # iproute2 / iptables / nftables are used by mihomo only when TUN is enabled.
 RUN sed -i "s|http://deb.debian.org/debian|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources \
