@@ -39,6 +39,19 @@
 
 设计取舍来自对本机 Clash Verge 能力与界面的审计，详见 [升级调研与设计决策](docs/research/upgrade-audit.md)。界面采用深墨蓝黑、低干扰细线、等宽数据指标、蓝/橙双通道流量、克制状态色；动效只用于状态反馈并尊重 `prefers-reduced-motion`。桌面使用固定侧栏，小屏使用顶栏、抽屉和触控友好控件，五页均无横向溢出。
 
+## 发布与预构建镜像
+
+正式版本发布在 [GitHub Releases](https://github.com/xiaoli0412/fnos-easynet/releases)。标签 `v*.*.*` 会触发 GitHub Actions：校验版本与 78 项测试、生成源码归档和 SHA-256 校验值、构建并推送 `linux/amd64` / `linux/arm64` 镜像，最后发布 Release 资产。
+
+```bash
+docker pull ghcr.io/xiaoli0412/fnos-easynet:2.1.0
+# Compose 的默认本地镜像名；挂载卷中的密码摘要、订阅与状态保持不变
+docker tag ghcr.io/xiaoli0412/fnos-easynet:2.1.0 fnos-easynet:local
+docker compose up -d --no-build
+```
+
+`2.1.0` 是精确版本，`2.1` 接收同系列补丁，`latest` 指向最近一次稳定发布。发布资产与镜像均由同一标签提交生成；发布说明见 [v2.1.0 版本记录](docs/releases/v2.1.0.md)。
+
 ## 快速开始
 
 需要 Docker 与 Docker Compose。目标机为飞牛 fnOS 或可运行 Linux 容器与 TUN 的同类 x86-64 主机。
