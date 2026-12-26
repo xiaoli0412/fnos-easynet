@@ -3,6 +3,7 @@
 FROM debian:bookworm-slim AS core-stage
 ARG APT_MIRROR=http://deb.debian.org/debian
 ARG MIHOMO_VERSION=v1.19.35
+ARG MIHOMO_DOWNLOAD_BASE=https://github.com/MetaCubeX/mihomo/releases/download
 ARG TARGETARCH=amd64
 ARG TARGETVARIANT=
 RUN sed -i "s|http://deb.debian.org/debian|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources \
@@ -18,7 +19,7 @@ RUN set -eu; \
       *) echo "Unsupported Docker architecture: ${TARGETARCH}${TARGETVARIANT}" >&2; exit 1 ;; \
     esac; \
     curl -fsSL --retry 3 --retry-delay 2 \
-      "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/mihomo-linux-${MIHOMO_ARCH}-${MIHOMO_VERSION}.gz" \
+      "${MIHOMO_DOWNLOAD_BASE}/${MIHOMO_VERSION}/mihomo-linux-${MIHOMO_ARCH}-${MIHOMO_VERSION}.gz" \
       | gzip -dc > /usr/local/bin/mihomo; \
     chmod 0755 /usr/local/bin/mihomo; \
     /usr/local/bin/mihomo -v
