@@ -1,6 +1,6 @@
 # EasyNet
 
-面向飞牛 fnOS 的 mihomo 控制台：一个容器内运行 mihomo 内核与零依赖的 Node.js 管理服务，用订阅管理出站线路，并通过 Web 界面实时查看流量、延迟与运行模式。
+面向飞牛 fnOS 的 mihomo 控制台：一个容器内运行 mihomo 内核与零依赖的 Node.js 管理服务，用订阅管理出站线路，并通过 Web 界面实时查看流量、延迟与运行模式。首次启动使用初始密码登录，必须先设置自己的管理密码才能进入控制台。
 
 ![EasyNet 控制台概览](docs/screenshots/desktop-overview.png)
 
@@ -11,7 +11,7 @@
 - **概览**：实时上下行速率、活动连接、当前延迟、90 秒流量曲线、代理模式与当前出口。
 - **节点**：选择当前出口、测试单个节点延迟或测试全部节点。
 - **订阅**：添加、更新和移除 mihomo 订阅，保留完整地址与服务端隔离。
-- **设置**：切换规则代理 / 虚拟网卡模式，查看核心与会话信息。
+- **设置**：切换规则代理 / 虚拟网卡模式，修改管理密码，查看核心与会话信息。
 
 桌面端使用固定侧栏；小屏改为顶部导航与抽屉，操作按钮和大号数据完整保留。界面字体随仓库分发，不依赖外部 CDN。
 
@@ -23,14 +23,14 @@
 cp .env.example .env
 ```
 
-编辑 `.env`，替换 `APP_PASSWORD` 与 `MIHOMO_API_SECRET`。可使用 `openssl rand -base64 36` 生成随机值。然后启动：
+至少把 `.env` 中的 `MIHOMO_API_SECRET` 换成随机内部密钥，可使用 `openssl rand -base64 36` 生成。保持 `APP_PASSWORD` 留空即使用初始密码 `admin`。然后启动：
 
 ```bash
 docker compose up -d --build
 docker compose logs -f easynet
 ```
 
-打开 `http://<fnOS 地址>:8080`，使用 `.env` 中设置的 `APP_PASSWORD` 登录。应用状态与生成的 mihomo 配置保存在 `./config`。
+打开 `http://<fnOS 地址>:8080`，用初始密码 `admin` 登录。首次登录会直接进入改密页面；新密码至少 8 个字符，保存成功后旧会话失效，再进入控制台。应用状态、密码摘要与生成的 mihomo 配置保存在 `./config`。
 
 ## 端口与模式
 
@@ -51,9 +51,11 @@ docker compose logs -f easynet
 
 主要环境变量见 [.env.example](.env.example)。`SESSION_SECRET` 可固定登录会话签名密钥；留空时会在每次容器重启后使旧会话失效。
 
-- 修改管理密码或内部密钥后，更新 `.env` 并重建/重启容器。
+- `APP_PASSWORD` 只在尚无凭据文件时作为初始密码，留空默认为 `admin`。首次登录必须在界面改密；之后在“设置 → 账户”验证当前密码并修改。密码仅以带随机盐的 scrypt 摘要保存在 `/config/easynet-auth.json`（权限 `0600`），不会回传浏览器；后续修改 `APP_PASSWORD` 不会覆盖已修改的密码。全新部署如需自定义初始密码，可在首次启动前设置该变量，仍会强制改密。
+- 忘记管理密码时，停止容器、删除 `./config/easynet-auth.json` 后重新启动，即恢复用 `admin` 登录并强制改密。此操作会重置管理凭据，已有订阅和节点配置保留。
+- 修改 `MIHOMO_API_SECRET` 后更新 `.env` 并重建/重启容器。
 - 订阅 URL 仅保存在服务端状态与配置中，列表仅返回名称、域名、节点数与更新时间。
-- `./config` 挂载到容器 `/config`，包含 `config.yaml`、`easynet-state.json` 及 mihomo 订阅缓存。
+- `./config` 挂载到容器 `/config`，包含 `config.yaml`、`easynet-state.json`、`easynet-auth.json` 及 mihomo 订阅缓存。
 
 ## 项目结构
 
@@ -73,6 +75,7 @@ fnos-easynet/
 │   ├── mihomo-client.js          # mihomo 控制器 API 客户端
 │   ├── traffic-hub.js            # 内核流量流汇聚与同源 SSE 分发
 │   ├── profile.js                # 配置生成与校验
+│   ├── password-store.js         # 初始密码、加盐摘要、改密与会话版本
 │   ├── state-store.js            # 原子持久化状态
 │   └── errors.js
 ├── tests/                        # Node.js 内置测试

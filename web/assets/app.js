@@ -57,6 +57,10 @@ const state = {
   streamConnected: false,
   loginBusy: false,
   loginError: null,
+  mustChangePassword: false,
+  passwordMode: null,
+  passwordBusy: false,
+  passwordError: null,
   nodeAction: null,
   delayingNode: new Set(),
   delayAll: false,
@@ -126,6 +130,19 @@ function setLoginBusy(busy) {
   if (dot) dot.hidden = !busy;
   const arrow = form.querySelector('.btn-arrow');
   if (arrow) arrow.hidden = busy;
+}
+
+function setPasswordBusy(busy) {
+  state.passwordBusy = busy;
+  const form = root.querySelector('#password-change-form');
+  if (!form) return;
+  form.setAttribute('aria-busy', String(busy));
+  const button = form.querySelector('button[type="submit"]');
+  if (button) button.disabled = busy;
+  const label = form.querySelector('[data-submit-label]');
+  if (label) label.textContent = busy ? '正在更新…' : state.passwordMode === 'forced' ? '更新密码并继续' : '更新密码';
+  const dot = form.querySelector('.btn-spinner');
+  if (dot) dot.hidden = !busy;
 }
 
 function setAddFormBusy(busy) {
@@ -206,6 +223,77 @@ function renderLogin(errorMessage = null) {
   if (input) input.focus({ preventScroll: true });
 }
 
+function renderPasswordChange({ voluntary = false, errorMessage = null } = {}) {
+  state.authenticated = true;
+  state.mustChangePassword = !voluntary;
+  state.passwordMode = voluntary ? 'voluntary' : 'forced';
+  state.passwordBusy = false;
+  state.passwordError = errorMessage;
+  state.mobileNavOpen = false;
+  document.body.classList.remove('nav-open');
+  applyTheme();
+  root.innerHTML = `
+    <div class="login-page">
+      <header class="login-header">
+        <div class="brand brand-login" aria-label="EasyNet">
+          <span class="brand-mark">${BRAND_MARK}</span>
+          <span class="brand-word">EasyNet</span>
+        </div>
+        <span class="login-edition">mihomo console</span>
+      </header>
+      <main class="login-layout">
+        <section class="login-panel password-panel" aria-labelledby="password-card-heading">
+          <div class="login-card">
+            <div class="login-card-top">
+              <p class="eyebrow">${voluntary ? '账户安全' : '首次登录 · 安全设置'}</p>
+              <span class="login-lock">${icon('lock')}</span>
+            </div>
+            <h1 id="password-card-heading">${voluntary ? '修改管理密码' : '设置新的管理密码'}</h1>
+            <p class="login-intro">${voluntary ? '验证当前密码后设置新密码，其他已登录会话将失效。' : '初始密码仅用于首次登录。请先验证当前密码，再设置新的管理密码。'}</p>
+            <form id="password-change-form" novalidate>
+              <div class="password-form-field">
+                <label class="field-label" for="password-current">当前密码</label>
+                <div class="password-field">
+                  <input id="password-current" name="current-password" type="password" autocomplete="current-password" placeholder="输入当前管理密码" required maxlength="128" spellcheck="false" aria-describedby="password-form-error" ${state.passwordBusy ? 'disabled' : ''}>
+                  <button class="field-action" type="button" data-action="toggle-password" data-target="password-current" aria-label="显示当前密码" title="显示或隐藏密码">${icon('eye')}</button>
+                </div>
+              </div>
+              <div class="password-form-field">
+                <label class="field-label" for="password-new">新密码</label>
+                <div class="password-field">
+                  <input id="password-new" name="new-password" type="password" autocomplete="new-password" placeholder="设置新的管理密码" required minlength="8" maxlength="128" spellcheck="false" aria-describedby="password-new-hint password-form-error" ${state.passwordBusy ? 'disabled' : ''}>
+                  <button class="field-action" type="button" data-action="toggle-password" data-target="password-new" aria-label="显示新密码" title="显示或隐藏密码">${icon('eye')}</button>
+                </div>
+                <p class="field-hint" id="password-new-hint">至少 8 个字符，且与当前密码不同。</p>
+              </div>
+              <div class="password-form-field">
+                <label class="field-label" for="password-confirm">确认新密码</label>
+                <div class="password-field">
+                  <input id="password-confirm" name="confirm-password" type="password" autocomplete="new-password" placeholder="再次输入新密码" required maxlength="128" spellcheck="false" aria-describedby="password-form-error" ${state.passwordBusy ? 'disabled' : ''}>
+                  <button class="field-action" type="button" data-action="toggle-password" data-target="password-confirm" aria-label="显示确认密码" title="显示或隐藏密码">${icon('eye')}</button>
+                </div>
+              </div>
+              <div class="form-error" id="password-form-error" role="alert" ${state.passwordError ? '' : 'hidden'}>
+                ${icon('alert')}<span data-error-copy>${escapeHtml(state.passwordError || '')}</span>
+              </div>
+              <button class="btn btn-primary btn-wide btn-large password-submit" type="submit">
+                <span class="btn-spinner spinner" aria-hidden="true" hidden></span>
+                <span data-submit-label>${voluntary ? '更新密码' : '更新密码并继续'}</span>
+              </button>
+            </form>
+            ${voluntary
+              ? `<button class="btn btn-quiet btn-wide password-secondary" type="button" data-action="cancel-password-change">返回控制台</button>`
+              : `<div class="login-foot password-foot"><span class="status-dot"></span><span>更新后进入控制台</span><button class="password-signout" type="button" data-action="logout">退出登录</button></div>`}
+          </div>
+        </section>
+      </main>
+      <footer class="login-footer"><span>EasyNet © 2026</span><span>fnOS · self-hosted</span></footer>
+    </div>`;
+  applyTheme();
+  const input = root.querySelector('#password-current');
+  if (input) input.focus({ preventScroll: true });
+}
+
 async function handleLogin() {
   if (state.loginBusy) return;
   const input = root.querySelector('#login-password');
@@ -222,9 +310,13 @@ async function handleLogin() {
   showErrorBox(errorBox, '');
   setLoginBusy(true);
   try {
-    await api.login(password);
+    const result = await api.login(password);
     input.value = '';
     state.authenticated = true;
+    if (result.mustChangePassword) {
+      renderPasswordChange();
+      return;
+    }
     enterApp();
   } catch (error) {
     state.loginError = error.message;
@@ -232,6 +324,65 @@ async function handleLogin() {
     input.value = '';
     input.focus();
     setLoginBusy(false);
+  }
+}
+
+async function handlePasswordChange() {
+  if (state.passwordBusy) return;
+  const form = root.querySelector('#password-change-form');
+  const currentInput = root.querySelector('#password-current');
+  const newInput = root.querySelector('#password-new');
+  const confirmInput = root.querySelector('#password-confirm');
+  const errorBox = root.querySelector('#password-form-error');
+  if (!form || !currentInput || !newInput || !confirmInput) return;
+  const currentPassword = currentInput.value;
+  const newPassword = newInput.value;
+  const confirmation = confirmInput.value;
+  const fail = (message, field) => {
+    state.passwordError = message;
+    showErrorBox(errorBox, message);
+    field?.focus();
+  };
+  if (!currentPassword) return fail('请输入当前密码。', currentInput);
+  if (!newPassword) return fail('请输入新密码。', newInput);
+  const length = [...newPassword].length;
+  if (length < 8) return fail('新密码至少需要 8 个字符。', newInput);
+  if (length > 128) return fail('新密码最多 128 个字符。', newInput);
+  if (!newPassword.trim()) return fail('新密码需至少包含一个非空白字符。', newInput);
+  if (newPassword === currentPassword) return fail('新密码需与当前密码不同。', newInput);
+  if (newPassword === 'admin') return fail('新密码需与初始密码不同。', newInput);
+  if (!confirmation) return fail('请再次输入新密码。', confirmInput);
+  if (confirmation !== newPassword) return fail('两次输入的新密码不一致。', confirmInput);
+  state.passwordError = null;
+  showErrorBox(errorBox, '');
+  setPasswordBusy(true);
+  try {
+    await api.changePassword(currentPassword, newPassword);
+    state.passwordBusy = false;
+    state.passwordMode = null;
+    state.mustChangePassword = false;
+    enterApp();
+    toast('管理密码已更新。', 'success');
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      state.authenticated = false;
+      stopLive();
+      destroyChart();
+      state.summary = null;
+      state.nodes = null;
+      renderLogin('登录状态已失效，请重新输入管理密码。');
+      return;
+    }
+    setPasswordBusy(false);
+    state.passwordError = error.message;
+    showErrorBox(errorBox, state.passwordError);
+    if (error.code === 'INVALID_CURRENT_PASSWORD') {
+      currentInput.value = '';
+      currentInput.focus();
+    } else if (error.code === 'WEAK_PASSWORD' || error.code === 'PASSWORD_UNCHANGED') {
+      newInput.focus();
+      newInput.select();
+    }
   }
 }
 
@@ -730,10 +881,13 @@ function templateSettings() {
 
           <section class="settings-panel account-panel console-card" aria-labelledby="account-heading">
             <header class="card-header"><h2 id="account-heading">当前会话</h2><span class="settings-tag">${icon('shield')}<span>本地访问</span></span></header>
-            <p class="settings-lead">退出后需重新验证管理密码。更换密码或内部密钥，请更新 .env 并重启服务。</p>
+            <p class="settings-lead">管理密码经加盐摘要保存在服务器。修改后，其他已登录会话将失效。</p>
             <div class="account-security">${icon('lock')}<div><strong>已通过管理密码验证</strong><span>会话凭据保存在 HttpOnly Cookie 中。</span></div></div>
             <div class="account-divider"></div>
-            <button class="btn btn-danger-soft" type="button" data-action="logout">${icon('logout')}<span>退出当前会话</span></button>
+            <div class="account-actions">
+              <button class="btn btn-soft" type="button" data-action="change-password">${icon('lock')}<span>修改密码</span></button>
+              <button class="btn btn-danger-soft" type="button" data-action="logout">${icon('logout')}<span>退出当前会话</span></button>
+            </div>
           </section>
         </div>
       </div>
@@ -1128,6 +1282,10 @@ async function handleLogout() {
   destroyChart();
   state.summary = null;
   state.nodes = null;
+  state.mustChangePassword = false;
+  state.passwordMode = null;
+  state.passwordBusy = false;
+  state.passwordError = null;
   renderLogin();
 }
 
@@ -1145,7 +1303,7 @@ root.addEventListener('click', (event) => {
   if (!button || button.disabled) return;
   const action = button.dataset.action;
   if (action === 'toggle-password') {
-    const input = root.querySelector('#login-password');
+    const input = root.querySelector(`#${button.dataset.target || 'login-password'}`);
     if (!input) return;
     const showing = input.type === 'text';
     input.type = showing ? 'password' : 'text';
@@ -1157,6 +1315,14 @@ root.addEventListener('click', (event) => {
     setMobileNav(!state.mobileNavOpen);
   } else if (action === 'logout') {
     handleLogout();
+  } else if (action === 'change-password') {
+    if (!state.mustChangePassword) {
+      stopLive();
+      destroyChart();
+      renderPasswordChange({ voluntary: true });
+    }
+  } else if (action === 'cancel-password-change') {
+    if (!state.mustChangePassword) enterApp();
   } else if (action === 'refresh-summary') {
     if (state.summaryInFlight) return;
     state.summarySpin = true;
@@ -1190,6 +1356,9 @@ root.addEventListener('submit', (event) => {
   if (event.target.id === 'login-form') {
     event.preventDefault();
     handleLogin();
+  } else if (event.target.id === 'password-change-form') {
+    event.preventDefault();
+    handlePasswordChange();
   } else if (event.target.id === 'add-sub-form') {
     event.preventDefault();
     handleAddSubscription();
@@ -1201,6 +1370,9 @@ root.addEventListener('input', (event) => {
   if (target.id === 'login-password' && state.loginError) {
     state.loginError = null;
     showErrorBox(root.querySelector('#login-error'), '');
+  } else if (['password-current', 'password-new', 'password-confirm'].includes(target.id) && state.passwordError) {
+    state.passwordError = null;
+    showErrorBox(root.querySelector('#password-form-error'), '');
   } else if (target.id === 'sub-name') {
     state.subForm.name = target.value;
   } else if (target.id === 'sub-url') {
@@ -1237,6 +1409,10 @@ setUnauthorizedHandler(() => {
   destroyChart();
   state.summary = null;
   state.nodes = null;
+  state.mustChangePassword = false;
+  state.passwordMode = null;
+  state.passwordBusy = false;
+  state.passwordError = null;
   renderLogin('登录状态已失效，请重新输入管理密码。');
 });
 
@@ -1248,7 +1424,8 @@ async function boot() {
     state.booted = true;
     if (status.authenticated) {
       state.authenticated = true;
-      enterApp();
+      if (status.mustChangePassword) renderPasswordChange();
+      else enterApp();
     } else {
       renderLogin();
     }

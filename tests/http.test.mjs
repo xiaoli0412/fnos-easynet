@@ -1,18 +1,37 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AppError, CoreError } from '../src/errors.js';
 import { createRequestHandler } from '../src/http.js';
+import { PasswordStore } from '../src/password-store.js';
 
 const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
-const PASSWORD = 'test-password-42';
+const INITIAL_PASSWORD = 'unit-initial-qecv-49';
+const PASSWORD = 'unit-rotated-vulz-73';
 
-async function server(t, { service = {}, trafficHub = {}, logger = { info() {}, warn() {}, error() {} } } = {}) {
+async function server(t, {
+  service = {},
+  trafficHub = {},
+  logger = { info() {}, warn() {}, error() {} },
+  passwordStore,
+  completePasswordChange = true,
+  initialPassword = INITIAL_PASSWORD,
+} = {}) {
+  let auth = passwordStore;
+  if (!auth) {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'easynet-http-auth-'));
+    t.after(() => fs.rm(directory, { recursive: true, force: true }));
+    auth = new PasswordStore({ filePath: path.join(directory, 'easynet-auth.json'), initialPassword });
+    await auth.load();
+    if (completePasswordChange) await auth.changePassword(initialPassword, PASSWORD);
+  }
   const handler = createRequestHandler({
     webRoot: WEB_ROOT,
-    password: PASSWORD,
+    passwordStore: auth,
     service,
     trafficHub,
     sessionSecret: 'unit-test-session-secret',
@@ -28,7 +47,7 @@ async function server(t, { service = {}, trafficHub = {}, logger = { info() {}, 
     await new Promise((resolve) => instance.close(resolve));
   });
   const base = `http://127.0.0.1:${instance.address().port}`;
-  return { base, instance };
+  return { base, instance, auth };
 }
 
 async function login(base, password = PASSWORD) {
@@ -58,7 +77,7 @@ test('authentication gate, constant-shape login cookie, logout, and error envelo
   assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
   assert.match(health.headers.get('content-security-policy'), /default-src 'self'/);
 
-  assert.deepEqual(await json(await fetch(`${base}/api/auth/status`)), { authenticated: false });
+  assert.deepEqual(await json(await fetch(`${base}/api/auth/status`)), { authenticated: false, mustChangePassword: false });
   for (const request of [
     fetch(`${base}/api/summary`),
     fetch(`${base}/api/events`),
@@ -93,15 +112,15 @@ test('authentication gate, constant-shape login cookie, logout, and error envelo
     body: JSON.stringify({ password: PASSWORD }),
   });
   assert.equal(accepted.status, 200);
-  assert.deepEqual(await json(accepted), { authenticated: true });
+  assert.deepEqual(await json(accepted), { authenticated: true, mustChangePassword: false });
   const setCookie = accepted.headers.get('set-cookie');
   for (const attribute of ['HttpOnly', 'SameSite=Lax', 'Path=/', 'Max-Age=2592000']) assert.ok(setCookie.includes(attribute));
   assert.equal(setCookie.includes('; Secure'), false);
   const cookie = setCookie.split(';')[0];
   assert.ok(cookie.length > 30);
 
-  assert.deepEqual(await json(await fetch(`${base}/api/auth/status`, { headers: { Cookie: cookie } })), { authenticated: true });
-  assert.deepEqual(await json(await fetch(`${base}/api/auth/status`, { headers: { Cookie: `${cookie}x` } })), { authenticated: false });
+  assert.deepEqual(await json(await fetch(`${base}/api/auth/status`, { headers: { Cookie: cookie } })), { authenticated: true, mustChangePassword: false });
+  assert.deepEqual(await json(await fetch(`${base}/api/auth/status`, { headers: { Cookie: `${cookie}x` } })), { authenticated: false, mustChangePassword: false });
   const summary = await fetch(`${base}/api/summary`, { headers: { Cookie: cookie } });
   assert.equal(summary.status, 200);
   assert.deepEqual(await json(summary), { selected: 'DIRECT' });
@@ -124,6 +143,159 @@ test('authentication gate, constant-shape login cookie, logout, and error envelo
   assert.equal(secure.status, 200);
   assert.ok(secure.headers.get('set-cookie').includes('; Secure'));
   await secure.arrayBuffer();
+});
+
+test('fresh admin login is forced to rotate its password before any protected API or stream is reachable', async (t) => {
+  let summaryCalls = 0;
+  let attached = 0;
+  const service = {
+    async getSummary() { summaryCalls += 1; return { selected: 'DIRECT', mode: 'tun' }; },
+    async getNodes() { summaryCalls += 1; return { nodes: [] }; },
+    async setMode() { summaryCalls += 1; return {}; },
+    async addSubscription() { summaryCalls += 1; return {}; },
+    async deleteSubscription() { summaryCalls += 1; return {}; },
+  };
+  const { base, auth } = await server(t, {
+    service,
+    trafficHub: { attach() { attached += 1; } },
+    initialPassword: 'admin',
+    completePasswordChange: false,
+  });
+  assert.equal(auth.mustChangePassword, true);
+  assert.equal(auth.revision, 1);
+
+  const beforeLogin = await json(await fetch(`${base}/api/auth/status`));
+  assert.deepEqual(beforeLogin, { authenticated: false, mustChangePassword: false });
+  const wrongInitial = await fetch(`${base}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: base },
+    body: JSON.stringify({ password: 'not-admin' }),
+  });
+  assert.equal(wrongInitial.status, 401);
+  await wrongInitial.arrayBuffer();
+
+  const accepted = await fetch(`${base}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: base },
+    body: JSON.stringify({ password: 'admin' }),
+  });
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(await json(accepted), { authenticated: true, mustChangePassword: true });
+  const setCookie = accepted.headers.get('set-cookie');
+  for (const attribute of ['HttpOnly', 'SameSite=Lax', 'Path=/', 'Max-Age=2592000']) assert.ok(setCookie.includes(attribute));
+  const initialCookie = setCookie.split(';')[0];
+  assert.match(initialCookie, /^easynet_session=v2\.1\.[A-Za-z0-9_-]+$/);
+  assert.deepEqual(await json(await fetch(`${base}/api/auth/status`, { headers: { Cookie: initialCookie } })), {
+    authenticated: true,
+    mustChangePassword: true,
+  });
+
+  const requests = [
+    ['GET', '/api/summary'],
+    ['GET', '/api/nodes'],
+    ['GET', '/api/events'],
+    ['POST', '/api/mode', '{"mode":"proxy"}'],
+    ['POST', '/api/subscriptions', '{"url":"https://subs.example/feed"}'],
+    ['DELETE', '/api/subscriptions/easynet-aaaaaaaaaaaa'],
+  ];
+  for (const [method, route, body] of requests) {
+    const response = await fetch(`${base}${route}`, {
+      method,
+      headers: { Cookie: initialCookie, Origin: base, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body,
+    });
+    assert.equal(response.status, 403, `${method} ${route}`);
+    const payload = await json(response);
+    assert.equal(payload.error.code, 'PASSWORD_CHANGE_REQUIRED');
+    assert.equal(payload.error.message, '首次登录需先修改初始密码。');
+  }
+  assert.equal(summaryCalls, 0);
+  assert.equal(attached, 0);
+
+  const change = (body, cookie = initialCookie, origin = base) => fetch(`${base}/api/auth/password`, {
+    method: 'POST',
+    headers: { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  let response = await change({ currentPassword: 'wrong', newPassword: 'A-valid-new-pass-93' });
+  assert.equal(response.status, 400);
+  assert.equal((await json(response)).error.code, 'INVALID_CURRENT_PASSWORD');
+  assert.equal(response.headers.get('set-cookie'), null);
+  for (const candidate of ['short', 'admin', '        ', 'x'.repeat(129)]) {
+    response = await change({ currentPassword: 'admin', newPassword: candidate });
+    assert.equal(response.status, 400);
+    assert.equal((await json(response)).error.code, 'WEAK_PASSWORD');
+    assert.equal(response.headers.get('set-cookie'), null);
+  }
+  response = await change({ currentPassword: 'admin', newPassword: 'A-valid-new-pass-93' }, initialCookie, 'https://evil.example');
+  assert.equal(response.status, 403);
+  assert.equal((await json(response)).error.code, 'ORIGIN_MISMATCH');
+  assert.equal(auth.mustChangePassword, true);
+  assert.equal(auth.revision, 1);
+
+  const replacement = 'A-valid-new-pass-93';
+  response = await change({ currentPassword: 'admin', newPassword: replacement });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await json(response), { authenticated: true, mustChangePassword: false });
+  const rotatedCookie = response.headers.get('set-cookie').split(';')[0];
+  assert.match(rotatedCookie, /^easynet_session=v2\.2\.[A-Za-z0-9_-]+$/);
+  assert.notEqual(rotatedCookie, initialCookie);
+  assert.equal(auth.revision, 2);
+  assert.equal(auth.mustChangePassword, false);
+  assert.equal(auth.verify(replacement), true);
+  assert.equal(auth.verify('admin'), false);
+
+  const staleStatus = await json(await fetch(`${base}/api/auth/status`, { headers: { Cookie: initialCookie } }));
+  assert.deepEqual(staleStatus, { authenticated: false, mustChangePassword: false });
+  response = await fetch(`${base}/api/summary`, { headers: { Cookie: initialCookie } });
+  assert.equal(response.status, 401);
+  assert.equal((await json(response)).error.code, 'AUTH_REQUIRED');
+  assert.equal(summaryCalls, 0);
+  assert.deepEqual(await json(await fetch(`${base}/api/auth/status`, { headers: { Cookie: rotatedCookie } })), {
+    authenticated: true,
+    mustChangePassword: false,
+  });
+  response = await fetch(`${base}/api/summary`, { headers: { Cookie: rotatedCookie } });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await json(response), { selected: 'DIRECT', mode: 'tun' });
+  assert.equal(summaryCalls, 1);
+
+  for (const [password, status, mustChange] of [['admin', 401, null], [replacement, 200, false]]) {
+    response = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: base },
+      body: JSON.stringify({ password }),
+    });
+    assert.equal(response.status, status);
+    if (status === 200) assert.deepEqual(await json(response), { authenticated: true, mustChangePassword: mustChange });
+    else {
+      assert.equal((await json(response)).error.code, 'BAD_PASSWORD');
+      assert.equal(response.headers.get('set-cookie'), null);
+    }
+  }
+});
+
+test('wrong current passwords are rate limited on the authenticated rotation endpoint too', async (t) => {
+  const { base, auth } = await server(t, { initialPassword: 'admin', completePasswordChange: false });
+  const cookie = await login(base, 'admin');
+  const change = (currentPassword) => fetch(`${base}/api/auth/password`, {
+    method: 'POST',
+    headers: { Cookie: cookie, Origin: base, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ currentPassword, newPassword: 'A-valid-new-pass-93' }),
+  });
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const response = await change(`wrong-${attempt}`);
+    assert.equal(response.status, 400);
+    assert.equal((await json(response)).error.code, 'INVALID_CURRENT_PASSWORD');
+    assert.equal(response.headers.get('set-cookie'), null);
+  }
+  const blocked = await change('admin');
+  assert.equal(blocked.status, 429);
+  assert.equal((await json(blocked)).error.code, 'LOGIN_RATE_LIMIT');
+  assert.equal(blocked.headers.get('set-cookie'), null);
+  assert.equal(auth.revision, 1);
+  assert.equal(auth.mustChangePassword, true);
+  assert.equal(auth.verify('admin'), true);
 });
 
 test('login failures are rate limited per peer and a later correct password is also held during cooldown', async (t) => {

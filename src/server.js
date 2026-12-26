@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { AppService } from './app-service.js';
 import { createRequestHandler } from './http.js';
 import { MihomoClient } from './mihomo-client.js';
+import { DEFAULT_INITIAL_PASSWORD, PasswordStore } from './password-store.js';
 import { StateStore } from './state-store.js';
 import { TrafficHub } from './traffic-hub.js';
 
@@ -21,9 +22,8 @@ function integerEnv(env, name, fallback) {
 }
 
 export function loadConfig(env = process.env) {
-  if (!env.APP_PASSWORD || env.APP_PASSWORD.length < 8) {
-    throw new Error('APP_PASSWORD must be set to at least 8 characters');
-  }
+  const initialPassword = env.APP_PASSWORD === undefined || env.APP_PASSWORD === '' ? DEFAULT_INITIAL_PASSWORD : env.APP_PASSWORD;
+  if ([...initialPassword].length > 128) throw new Error('APP_PASSWORD must contain at most 128 characters');
   if (!env.MIHOMO_API_SECRET || env.MIHOMO_API_SECRET.length < 16) {
     throw new Error('MIHOMO_API_SECRET must be set to at least 16 characters');
   }
@@ -41,8 +41,9 @@ export function loadConfig(env = process.env) {
     webPort: integerEnv(env, 'EASYNET_PORT', 8080),
     configPath,
     statePath: path.resolve(env.EASYNET_STATE_PATH || path.join(path.dirname(configPath), 'easynet-state.json')),
+    authPath: path.resolve(env.EASYNET_AUTH_PATH || path.join(path.dirname(configPath), 'easynet-auth.json')),
     mihomoApi: env.MIHOMO_API_URL || `http://127.0.0.1:${controllerPort}`,
-    password: env.APP_PASSWORD,
+    initialPassword,
     mihomoSecret: env.MIHOMO_API_SECRET,
     runtimeOptions,
     sessionSecret: env.SESSION_SECRET || randomBytes(32).toString('hex'),
@@ -55,6 +56,8 @@ export async function startServer(env = process.env, logger = console) {
   const config = loadConfig(env);
   const client = new MihomoClient({ baseUrl: config.mihomoApi, secret: config.mihomoSecret });
   const store = new StateStore(config.statePath);
+  const passwordStore = new PasswordStore({ filePath: config.authPath, initialPassword: config.initialPassword });
+  await passwordStore.load();
   const service = new AppService({
     store,
     client,
@@ -65,7 +68,7 @@ export async function startServer(env = process.env, logger = console) {
   const hub = new TrafficHub({ client, logger });
   const requestHandler = createRequestHandler({
     webRoot: config.webRoot,
-    password: config.password,
+    passwordStore,
     service,
     trafficHub: hub,
     sessionSecret: config.sessionSecret,
@@ -97,7 +100,7 @@ export async function startServer(env = process.env, logger = console) {
     if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
     await new Promise((resolve) => server.close(() => resolve()));
   };
-  return { server, service, hub, client, config, close };
+  return { server, service, hub, client, config, passwordStore, close };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

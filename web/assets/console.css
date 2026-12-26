@@ -452,6 +452,28 @@ svg { flex-shrink: 0; }
   line-height: 1.6;
 }
 
+/* Initial-password rotation and voluntary password changes */
+.password-panel { max-width: 430px; }
+.password-form-field + .password-form-field { margin-top: 16px; }
+.password-form-field .field-hint { margin-top: 6px; }
+#password-form-error { margin-top: 16px; }
+.password-submit { margin-top: 20px; }
+.password-secondary { margin-top: 10px; color: #929292; }
+.password-foot { margin-top: 18px; }
+.password-signout {
+  margin-left: auto;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #a9a9a9;
+  font: inherit;
+  cursor: pointer;
+  transition: color 0.16s ease, background-color 0.16s ease;
+}
+.password-signout:hover { color: #f0f0f0; background: rgba(255, 255, 255, 0.055); }
+.password-signout:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 .center-state {
   min-height: 100vh;
   display: grid;
@@ -1093,7 +1115,8 @@ svg { flex-shrink: 0; }
 .account-security strong { color: #c9c9c9; font-size: 11px; font-weight: 450; line-height: 1.55; }
 .account-security span { color: #727272; font-size: 10px; line-height: 1.55; }
 .account-divider { height: 1px; margin: 18px 0 17px; background: var(--line-soft); }
-.account-panel .btn-danger-soft { height: 34px; font-size: 11.5px; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.account-actions .btn { height: 34px; font-size: 11.5px; }
 
 /* Errors and skeletons */
 .error-panel { display: flex; align-items: center; gap: 13px; margin-bottom: 16px; padding: 17px 19px; border: 1px solid var(--red-line); border-radius: var(--radius); background: var(--red-soft); }
@@ -1249,6 +1272,8 @@ svg { flex-shrink: 0; }
 }
 
 @media (max-width: 680px) {
+  .password-field input, .text-input { font-size: 16px; }
+  .password-field input::placeholder, .text-input::placeholder { font-size: 15px; }
   .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
   .metric-card { min-height: 109px; padding: 15px 16px; gap: 12px; }
   .metric-head { font-size: 11px; }

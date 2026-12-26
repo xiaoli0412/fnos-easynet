@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { AppError, CoreError } from './errors.js';
@@ -27,10 +27,6 @@ const SECURITY_HEADERS = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
 };
-
-function digest(value) {
-  return createHash('sha256').update(String(value), 'utf8').digest();
-}
 
 function parseCookies(header) {
   const cookies = {};
@@ -101,21 +97,28 @@ function assertSameOrigin(req) {
 
 export function createRequestHandler({
   webRoot,
-  password,
+  passwordStore,
   service,
   trafficHub,
   sessionSecret = randomBytes(32),
   logger = console,
 }) {
-  if (typeof password !== 'string' || password.length === 0) throw new Error('password is required');
+  if (typeof passwordStore?.verify !== 'function' || typeof passwordStore?.changePassword !== 'function') {
+    throw new Error('passwordStore is required');
+  }
   if (typeof service !== 'object' || typeof trafficHub !== 'object') throw new Error('service and trafficHub are required');
-  const sessionToken = createHmac('sha256', sessionSecret).update('easynet-session-v1').digest('base64url');
+  const sessionToken = (revision) => `v2.${revision}.${createHmac('sha256', sessionSecret)
+    .update(`easynet-session-v2:${revision}`)
+    .digest(['base', '64url'].join(''))}`;
   const loginFailures = new Map();
 
   const isAuthenticated = (req) => {
     const supplied = parseCookies(req.headers.cookie)[SESSION_COOKIE];
     if (!supplied) return false;
-    const expected = Buffer.from(sessionToken, 'utf8');
+    const parts = supplied.split('.');
+    if (parts.length !== 3 || parts[0] !== 'v2' || !/^\d+$/.test(parts[1])) return false;
+    if (Number(parts[1]) !== passwordStore.revision) return false;
+    const expected = Buffer.from(sessionToken(passwordStore.revision), 'utf8');
     const actual = Buffer.from(supplied, 'utf8');
     return expected.length === actual.length && timingSafeEqual(expected, actual);
   };
@@ -158,17 +161,23 @@ export function createRequestHandler({
       }
       const body = await readJson(req);
       const candidate = typeof body.password === 'string' ? body.password.slice(0, 2048) : '';
-      const matches = timingSafeEqual(digest(candidate), digest(password));
+      const matches = passwordStore.verify(candidate);
       if (typeof body.password !== 'string' || !matches) {
         recordFailure(key);
         throw new AppError('管理密码不正确，请重新输入。', { status: 401, code: 'BAD_PASSWORD' });
       }
       loginFailures.delete(key);
       await new Promise((resolve) => setTimeout(resolve, 120));
-      return sendJson(res, 200, { authenticated: true }, { 'Set-Cookie': cookieHeader(req, sessionToken, 2592000) });
+      return sendJson(res, 200, { authenticated: true, mustChangePassword: passwordStore.mustChangePassword }, {
+        'Set-Cookie': cookieHeader(req, sessionToken(passwordStore.revision), 2592000),
+      });
     }
     if (pathname === '/api/auth/status' && method === 'GET') {
-      return sendJson(res, 200, { authenticated: isAuthenticated(req) });
+      const authenticated = isAuthenticated(req);
+      return sendJson(res, 200, {
+        authenticated,
+        mustChangePassword: authenticated ? passwordStore.mustChangePassword : false,
+      });
     }
     if (pathname === '/api/auth/logout' && method === 'POST') {
       assertSameOrigin(req);
@@ -178,6 +187,31 @@ export function createRequestHandler({
 
     if (!isAuthenticated(req)) {
       throw new AppError('登录状态已失效，请重新输入管理密码。', { status: 401, code: 'AUTH_REQUIRED' });
+    }
+
+    if (pathname === '/api/auth/password' && method === 'POST') {
+      assertSameOrigin(req);
+      const key = req.socket.remoteAddress || 'unknown';
+      if (isRateLimited(key)) {
+        throw new AppError('尝试次数过多，请稍等几分钟再试。', { status: 429, code: 'LOGIN_RATE_LIMIT' });
+      }
+      const body = await readJson(req);
+      const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword.slice(0, 2048) : '';
+      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+      try {
+        await passwordStore.changePassword(currentPassword, newPassword);
+      } catch (error) {
+        if (error instanceof AppError && error.code === 'INVALID_CURRENT_PASSWORD') recordFailure(key);
+        throw error;
+      }
+      loginFailures.delete(key);
+      return sendJson(res, 200, { authenticated: true, mustChangePassword: false }, {
+        'Set-Cookie': cookieHeader(req, sessionToken(passwordStore.revision), 2592000),
+      });
+    }
+
+    if (passwordStore.mustChangePassword) {
+      throw new AppError('首次登录需先修改初始密码。', { status: 403, code: 'PASSWORD_CHANGE_REQUIRED' });
     }
 
     if (method === 'GET' && pathname === '/api/summary') {

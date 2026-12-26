@@ -43,6 +43,7 @@ export async function request(path, { method = 'GET', body, redirectOn401 = true
 export const api = {
   authStatus: () => request('/api/auth/status'),
   login: (password) => request('/api/auth/login', { method: 'POST', body: { password }, redirectOn401: false }),
+  changePassword: (currentPassword, newPassword) => request('/api/auth/password', { method: 'POST', body: { currentPassword, newPassword }, redirectOn401: false }),
   logout: () => request('/api/auth/logout', { method: 'POST', body: {}, redirectOn401: false }),
   summary: () => request('/api/summary'),
   nodes: () => request('/api/nodes'),
