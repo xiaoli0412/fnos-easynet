@@ -1,0 +1,2 @@
+# Shell entrypoints must stay LF on every checkout and release archive.
+*.sh text eol=lf

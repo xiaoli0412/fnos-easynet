@@ -47,7 +47,9 @@ COPY src ./src
 COPY web ./web
 COPY scripts/bootstrap-config.mjs scripts/wait-for-core.mjs ./scripts/
 COPY scripts/docker-entrypoint.sh /usr/local/bin/easynet-entrypoint
-RUN chmod 0755 /usr/local/bin/easynet-entrypoint /usr/local/bin/mihomo
+# Normalize checkout line endings as a second guard against Windows archives.
+RUN sed -i 's/\r$//' /usr/local/bin/easynet-entrypoint \
+    && chmod 0755 /usr/local/bin/easynet-entrypoint /usr/local/bin/mihomo
 
 # No dependencies to install: the server uses Node.js built-ins only.
 # Credentials have no defaults and are intentionally not baked into the image.
